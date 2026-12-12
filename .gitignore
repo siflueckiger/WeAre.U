@@ -32,6 +32,8 @@ Session.vim
 
 # Python
 __pycache__/
+.venv/
+venv/
 *.py[cod]
 sender/config.json
 

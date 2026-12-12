@@ -18,8 +18,20 @@ else
   echo "git pull failed, starting the version already here: $(git log --oneline -1)" >>"$LOG"
 fi
 
+# Python with python-osc + pygame: the first venv found wins, else the system
+# Python. Any other venv can be linked in: ln -s <venv> ~/WeAre.U/.venv
+PY=python3
+for v in .venv venv receiver/.venv receiver/venv "$HOME/.venv" "$HOME/venv"; do
+  if [ -x "$v/bin/python3" ]; then PY="$v/bin/python3"; break; fi
+done
+echo "python: $PY" >>"$LOG"
+if ! "$PY" -c "import pythonosc, pygame" >>"$LOG" 2>&1; then
+  echo "python-osc or pygame missing for $PY, see receiver/SETUP.md section 2" >>"$LOG"
+  exit 1
+fi
+
 while true; do
-  python3 receiver/receiver.py >>"$LOG" 2>&1
+  "$PY" receiver/receiver.py >>"$LOG" 2>&1
   code=$?
   [ "$code" -eq 0 ] && break   # ESC / window closed on purpose
   echo "$(date '+%T') receiver exited with $code, restarting in 2 s" >>"$LOG"
