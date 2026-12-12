@@ -63,6 +63,13 @@ python receiver/receiver.py
 ```
 Der Receiver ist vollständig autark (keine Imports aus dem Sender).
 
+**Autostart (Pi mit Desktop-OS):** Beim Login holt der Pi per `git pull` den neuesten Stand und startet den Receiver; nach einem Absturz startet er ihn neu, `ESC` beendet ihn. Log: `~/weareu-receiver.log`. Einmalig einrichten (Repo liegt in `~/WeAre.U`):
+```bash
+mkdir -p ~/.config/autostart
+cp ~/WeAre.U/receiver/autostart/weareu-receiver.desktop ~/.config/autostart/
+```
+Abschalten: `rm ~/.config/autostart/weareu-receiver.desktop`.
+
 ### Repo-Struktur
 ```
 WeAre.U/
