@@ -112,8 +112,10 @@ export class OscClient {
   }
 
   // ---- players ----
-  pos(tagid: number, x: number, y: number): void {
-    this.send(tagid === TAG0_ID ? ADDR_P1_POS : ADDR_P2_POS, [f(x), f(y)]);
+  /** `heading` (degrees, field frame) is appended only when known. */
+  pos(tagid: number, x: number, y: number, heading: number | null = null): void {
+    const args = heading === null ? [f(x), f(y)] : [f(x), f(y), f(heading)];
+    this.send(tagid === TAG0_ID ? ADDR_P1_POS : ADDR_P2_POS, args);
   }
 
   // ---- game ----

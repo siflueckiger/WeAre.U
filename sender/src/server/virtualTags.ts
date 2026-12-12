@@ -3,7 +3,7 @@
  * pipeline the serial frames use. Debug/test without UWB hardware.
  * Ported from `sender_py/virtual_tags.py`.
  */
-import { TAG0_ID, TAG1_ID, TRAIL_MAX, type Vec2 } from "../shared/protocol.js";
+import { TAG0_ID, TAG1_ID, type Vec2 } from "../shared/protocol.js";
 import { nowMs } from "./clock.js";
 import { TagData, type Tracker } from "./tracker.js";
 import type { OscClient } from "./osc.js";
@@ -76,6 +76,7 @@ export class VirtualTags {
       if (t === undefined) continue;
       t.pos = null;
       t.trail = [];
+      t.heading.reset();
       t.speedMs = 0;
       t.lastFixMs = 0;
     }
@@ -93,6 +94,7 @@ export class VirtualTags {
       }
       t.pos = [start[0], start[1]];
       t.trail = [];
+      t.heading.reset();
       t.speedMs = 0;
       t.lastFixMs = nowMs();
       this.osc.pos(tid, t.pos[0], t.pos[1]);
@@ -138,9 +140,8 @@ export class VirtualTags {
       t.pos = [t.pos[0] + dx * speed * dt, t.pos[1] + dy * speed * dt];
     }
     t.speedMs = speed;
-    t.trail.push(t.pos);
-    if (t.trail.length > TRAIL_MAX) t.trail.shift();
+    t.moved(t.pos);
     t.lastFixMs = now;
-    this.osc.pos(tid, t.pos[0], t.pos[1]);
+    this.osc.pos(tid, t.pos[0], t.pos[1], t.heading.heading);
   }
 }

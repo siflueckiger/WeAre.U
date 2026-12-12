@@ -1,3 +1,4 @@
+import math
 import os
 import threading
 from pythonosc.dispatcher import Dispatcher
@@ -90,6 +91,7 @@ class TagData:
         self.pos = None
         self.trail = []
         self.last_ms = 0
+        self.heading = None   # walking direction in degrees (field frame), from the sender
 
 
 def make_pos_handler(tag_id):
@@ -105,6 +107,7 @@ def make_pos_handler(tag_id):
             t = TagData(tag_id)
             tags[tag_id] = t
         t.pos = (x, y)
+        t.heading = float(args[2]) if len(args) >= 3 else None
         t.trail.append(t.pos)
         if len(t.trail) > TRAIL_MAX:
             t.trail.pop(0)
@@ -294,6 +297,23 @@ def draw_anchors(surface, s, ox, oy):
         surface.blit(label, label.get_rect(center=(p[0], p[1] - 10)))
 
 
+HEADING_ARROW_PX = 22   # must match sender/src/client/canvas.ts
+
+
+def draw_heading_arrow(surface, p, heading_deg, color):
+    """Walking-direction arrow next to a Player dot (issue #27, option 2)."""
+    a = math.radians(heading_deg)
+    ux, uy = math.cos(a), -math.sin(a)   # field y points up, screen y down
+    tip = (p[0] + ux * HEADING_ARROW_PX, p[1] + uy * HEADING_ARROW_PX)
+    base = (p[0] + ux * (HEADING_ARROW_PX - 9), p[1] + uy * (HEADING_ARROW_PX - 9))
+    pygame.draw.line(surface, color, (p[0] + ux * 9, p[1] + uy * 9), base, 3)
+    pygame.draw.polygon(surface, color, [
+        tip,
+        (base[0] - uy * 6, base[1] + ux * 6),
+        (base[0] + uy * 6, base[1] - ux * 6),
+    ])
+
+
 def draw_tag(surface, layer, tag_id, color, label, s, ox, oy, blink=False):
     t = tags.get(tag_id)
     if t is None:
@@ -310,6 +330,8 @@ def draw_tag(surface, layer, tag_id, color, label, s, ox, oy, blink=False):
         if pygame.time.get_ticks() - t.last_ms > STALE_MS:
             return
         p = scr(t.pos[0], t.pos[1], s, ox, oy)
+        if t.heading is not None:
+            draw_heading_arrow(surface, p, t.heading, color)
         pygame.draw.circle(surface, color, p, 7)
         pygame.draw.circle(surface, (255, 255, 255), p, 7, 2)
         label_surf = font_small.render(label, True, (255, 255, 255))
