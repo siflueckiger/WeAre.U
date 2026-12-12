@@ -49,7 +49,7 @@ FLIP_180 = os.environ.get("BU03_FLIP_180", "1") == "1"
 tags = {}
 packets = 0
 last_packet_ms = 0
-game_state = STATE_WAIT
+round_state = STATE_WAIT
 time_left = 0
 p1_score = 0
 p2_score = 0
@@ -71,7 +71,7 @@ font_big = None
 # entity type; the color always comes from the sender (/ent/upsert).
 ENTITY_SHAPES = {
     "coin": "circle",
-    "enemy": "square",
+    "hazard": "square",
     "powerup": "ring",
     "zone": "ring",
     "obstacle": "rect",
@@ -182,14 +182,14 @@ def anchors_handler(address, *args):
 
 
 def stats_handler(address, *args):
-    global game_state, time_left, p1_score, p2_score, winner, packets, last_packet_ms
+    global round_state, time_left, p1_score, p2_score, winner, packets, last_packet_ms
     global result_title, result_subtitle
     if len(args) < 4:
         return
     packets += 1
     last_packet_ms = pygame.time.get_ticks()
     new_state = int(args[0])
-    game_state = new_state
+    round_state = new_state
     time_left = int(args[1])
     p1_score = int(args[2])
     p2_score = int(args[3])
@@ -330,7 +330,7 @@ def draw_hud(surface, s):
         y += 20
     surface.blit(
         font.render(
-            f"state={game_state} time={time_left} p1={p1_score} p2={p2_score} ents={len(entities)} mode={mode_name}",
+            f"state={round_state} time={time_left} p1={p1_score} p2={p2_score} ents={len(entities)} mode={mode_name}",
             True, (200, 200, 200),
         ),
         (10, y),
@@ -401,11 +401,11 @@ def draw_game_hud(surface):
 
 
 def draw_game_overlay(surface):
-    if game_state == STATE_WAIT:
+    if round_state == STATE_WAIT:
         draw_center_text(surface, "Warte auf Spieler...", font_mid, (255, 255, 255))
-    elif game_state == STATE_READY:
+    elif round_state == STATE_READY:
         draw_center_text(surface, str(max(1, time_left)), font_big, (255, 255, 255))
-    elif game_state == STATE_GAMEOVER:
+    elif round_state == STATE_GAMEOVER:
         title = result_title or "GAME OVER"
         draw_center_text(surface, title, font_big, (255, 255, 255), -40)
         subtitle = result_subtitle
@@ -466,9 +466,9 @@ def render_eye(surface, s, ox, oy, draw_debug_hud):
         label = "P1" if tag_id == 0x0000 else ("P2" if tag_id == 0x0001 else f"0x{tag_id:04X}")
         draw_tag(surface, layer, tag_id, color, label, s, ox, oy, blink=is_blinking(tag_id))
     surface.blit(layer, (0, 0))
-    if game_state in (STATE_WAIT, STATE_READY):
+    if round_state in (STATE_WAIT, STATE_READY):
         draw_start_zones(surface, s, ox, oy)
-    if game_state == STATE_PLAYING:
+    if round_state == STATE_PLAYING:
         draw_entities(surface, s, ox, oy)
         draw_game_hud(surface)
     draw_game_overlay(surface)

@@ -61,9 +61,9 @@ describe("Coin Hunt", () => {
   it("spawns a Hazard only after the first Coin threshold", () => {
     const d = startRound();
     collectCoins(d, COIN_HUNT.hazardAfterCoins[0] - 1);
-    expect(entityOf(d.last, "enemy")).toBeUndefined();
+    expect(entityOf(d.last, "hazard")).toBeUndefined();
     collectCoins(d, 1);
-    expect(entityOf(d.last, "enemy")).toBeDefined();
+    expect(entityOf(d.last, "hazard")).toBeDefined();
   });
 
   it("keeps Hazards inside the Field", () => {
@@ -72,7 +72,7 @@ describe("Coin Hunt", () => {
     const [minX, maxX, minY, maxY] = FIELD.bounds;
     for (let i = 0; i < 200; i++) {
       d.tick([CORNER, [6900, 100]]);
-      for (const h of d.view.entities.filter((e) => e.type === "enemy")) {
+      for (const h of d.view.entities.filter((e) => e.type === "hazard")) {
         expect(h.x).toBeGreaterThanOrEqual(minX + h.radius);
         expect(h.x).toBeLessThanOrEqual(maxX - h.radius);
         expect(h.y).toBeGreaterThanOrEqual(minY + h.radius);
@@ -84,9 +84,9 @@ describe("Coin Hunt", () => {
   it("a Hazard costs a Life, grants Invulnerability and bounces back", () => {
     const d = startRound();
     collectCoins(d, COIN_HUNT.hazardAfterCoins[0]);
-    const h0 = entityOf(d.last, "enemy")!;
+    const h0 = entityOf(d.last, "hazard")!;
     d.tick([CORNER, HOME[1]]);
-    const h1 = entityOf(d.last, "enemy")!;
+    const h1 = entityOf(d.last, "hazard")!;
     const dx = h1.x - h0.x;
 
     d.tick([CORNER, at(h1)]); // P2 steps into the Hazard
@@ -94,9 +94,9 @@ describe("Coin Hunt", () => {
     expect(d.view.players[1].lives).toBe(2);
     expect(d.view.players[1].invulnerableS).toBeGreaterThan(0);
 
-    const h2 = entityOf(d.last, "enemy")!;
+    const h2 = entityOf(d.last, "hazard")!;
     d.tick([CORNER, HOME[1]]);
-    const h3 = entityOf(d.last, "enemy")!;
+    const h3 = entityOf(d.last, "hazard")!;
     expect(Math.sign(h3.x - h2.x)).toBe(-Math.sign(dx));
   });
 

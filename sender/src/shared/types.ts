@@ -1,4 +1,4 @@
-import type { EntityType, GameState, Vec2, Vec3 } from "./protocol.js";
+import type { EntityType, RoundState, Vec2, Vec3 } from "./protocol.js";
 
 // ============================ VIEW MODELS ============================
 
@@ -33,7 +33,7 @@ export interface OobView {
 }
 
 export interface GameView {
-  state: GameState;
+  state: RoundState;
   stateName: string;
   timeLeft: number;
   centerValue: string;

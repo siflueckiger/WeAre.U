@@ -312,7 +312,7 @@ function drawEntities(ctx: CanvasRenderingContext2D, cam: Camera, entities: Enti
     const y = cam.sy(e.y);
     const r = Math.max(2, e.radius * cam.s);
     const rgb = `rgb(${e.color[0]},${e.color[1]},${e.color[2]})`;
-    if (e.type === "enemy" || e.type === "obstacle") {
+    if (e.type === "hazard" || e.type === "obstacle") {
       ctx.fillStyle = rgb;
       ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
     } else if (e.type === "powerup" || e.type === "zone") {
