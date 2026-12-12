@@ -65,19 +65,34 @@ Alle Optionen werden an den Sender durchgereicht (bei npm mit `--` davor):
 ```text
 --headless          Daemon-Betrieb, keine Web-UI
 --sim               virtuelle Spieler (WASD / Pfeiltasten)
---ip <addr>         OSC-Ziel-IP der Receiver       (Standard: 192.168.1.106)
+--ip <addr>         OSC-Ziel-IP eines Headsets; mehrfach oder komma-getrennt
+                    für beide Headsets             (Standard: 192.168.1.106)
 --target-port <n>   OSC-Ziel-Port der Receiver     (Standard: 8000)
 --port-hint <s>     Teilstring des seriellen Ports (Standard: usbmodem)
 --web-port <n>      Port der Web-UI                (Standard: 3000)
---fps <n>           Engine-Tickrate in Hz           (Standard: 60)
+--fps <n>           Tickrate in Hz                  (Standard: 60)
+--log-file <path>   Round-Log, wird angehängt      (Standard: logs/rounds.log;
+                    "" = nur Konsole)
 -h, --help          Hilfe anzeigen
+```
+
+Der Sender schickt Mode, Start Zones und Anchor Layout alle 2 s erneut, damit ein
+Headset, das nach dem Sender bootet, das richtige Field zeigt.
+
+Das Round-Log enthält eine Zeile pro Ereignis (Round-State-Wechsel, Hits,
+Mode-Wechsel, Ergebnis jeder Round mit Score und Winner), z. B.:
+
+```text
+2026-12-12T18:03:21.121Z state READY -> PLAYING
+2026-12-12T18:03:34.502Z hit P2 lives=2
+2026-12-12T18:03:51.130Z round-over mode=coinHunt winner=P1 score=5:2 result="GAME OVER / SPIELER 1 GEWINNT!"
 ```
 
 ### Beispiele
 
 ```bash
-# Receiver-IP und -Port setzen
-npm start -- --ip 192.168.1.106 --target-port 8000
+# beide Headsets beliefern
+npm start -- --ip 192.168.1.106 --ip 192.168.1.107 --target-port 8000
 
 # Daemon ohne Web-UI, anderer serieller Port
 npm run headless -- --port-hint cu.usbmodem14201

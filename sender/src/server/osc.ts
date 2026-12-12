@@ -67,13 +67,14 @@ function encodeMessage(address: string, args: OscArg[]): Buffer {
 }
 
 export interface OscClientOptions {
-  ip: string;
+  /** every message goes to each of these hosts (one per Headset) */
+  ips: string[];
   port: number;
   enabled?: boolean;
 }
 
 export class OscClient {
-  readonly ip: string;
+  readonly ips: string[];
   readonly port: number;
   enabled: boolean;
   sent = 0;
@@ -82,7 +83,7 @@ export class OscClient {
   private socket: dgram.Socket | null = null;
 
   constructor(opts: OscClientOptions) {
-    this.ip = opts.ip;
+    this.ips = [...opts.ips];
     this.port = opts.port;
     this.enabled = opts.enabled ?? true;
     if (this.enabled) {
@@ -103,7 +104,7 @@ export class OscClient {
     if (!this.enabled || this.socket === null) return;
     try {
       const buf = encodeMessage(address, args);
-      this.socket.send(buf, this.port, this.ip, () => {});
+      for (const ip of this.ips) this.socket.send(buf, this.port, ip, () => {});
       this.sent += 1;
     } catch {
       /* ignore */

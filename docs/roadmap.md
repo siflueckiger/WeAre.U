@@ -48,12 +48,13 @@ sender/
 ├── config.json             # Anchor-Layout, Startzonen, Modus (gitignored)
 ├── src/shared/             # Protokoll-Konstanten + WebSocket-Typen (Single Source of Truth)
 ├── src/server/             # Node-Backend
-│   ├── main.ts             # CLI (--headless/--sim/--ip/--target-port/--web-port/--fps)
+│   ├── main.ts             # CLI (--headless/--sim/--ip …/--target-port/--web-port/--fps/--log-file)
 │   ├── app.ts              # Orchestrator (Tracker, Session, OSC, Serial, Snapshot)
 │   ├── serial.ts           # serialport (115200, usbmodem, Auto-Reconnect) + CmdM:4-Parser
 │   ├── tracker.ts          # Trilateration (2x2-Det), Speed-Clamp 4200 mm/s, EMA 0.30
 │   ├── session.ts          # Session: Round States, Countdown, Timer, Out of Bounds, Winner → Session View
 │   ├── sessionOsc.ts       # Session View → OSC (Throttle, Entity-Diff, Wire-Encodings)
+│   ├── roundLog.ts         # Round-Log (State-Wechsel, Hits, Ergebnis) für Feldversuche
 │   ├── entities.ts         # Entity-Registry der Session
 │   ├── modes/mode.ts       # Mode-Vertrag (Mode, Round, RoundContext)
 │   ├── modes/coinHunt.ts   # Mode 1: Coin Hunt
