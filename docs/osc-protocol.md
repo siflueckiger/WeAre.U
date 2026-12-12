@@ -13,7 +13,7 @@
 | `/ent/upsert` | id, type, x, y, radius, r, g, b, label | bei Spawn/Änderung | Entity anlegen/aktualisieren (`label` optional) |
 | `/ent/pos` | id, x, y (mm) | 100 ms (10 Hz) | Entity-Position (bewegte Entities) |
 | `/ent/remove` | id | bei Despawn | Entity entfernen |
-| `/game/stats` | state, time_left, p1_score, p2_score, winner | 100 ms + sofort bei State-Wechsel | Game-Status; `winner` = -1 (aus Scores ableiten), 1 oder 2 (erzwungen) |
+| `/game/stats` | state, time_left, p1_score, p2_score, winner | 100 ms + sofort bei State-Wechsel | Game-Status; `time_left` = -1: PLAYING ohne Round-Timer; `winner` = 1, 2 oder -1 (kein Winner / unentschieden) |
 | `/game/oob` | player (0=P1, 1=P2), seconds_left, active (0/1) | 100 ms | Out-of-bounds-Warnung + Countdown |
 | `/game/mode` | mode_id, display_name (Strings) | bei Start/Mode-Wechsel | aktiver Modus |
 | `/game/result` | title, subtitle (Strings) | während GAMEOVER | Ergebnis-Anzeige (ersetzt hartkodierten Gewinnertext) |
@@ -25,18 +25,20 @@
 
 ## Entity-Typen (`/ent/upsert`, arg `type`)
 
+> **Protokolländerung 2026-12:** `enemy` heisst jetzt `hazard`. Sender und Receiver müssen zusammen aktualisiert werden; ein alter Receiver zeichnet Hazards sonst als Kreis statt als Quadrat (das Spiel funktioniert weiter).
+
 Receiver rendert Entities generisch aus `type` + Farbe (RGB kommt vom Sender).
 Neue Typen brauchen nur eine zusätzliche Shape in `receiver.py` → `ENTITY_SHAPES`.
 
 | type | Shape | Beispiel |
 | --- | --- | --- |
 | `coin` | Kreis (gefüllt) | Münze |
-| `enemy` | Quadrat | Gegner |
+| `hazard` | Quadrat | Hazard |
 | `powerup` | Ring | Powerup |
 | `zone` | Ring (Umriss) | Zielfeld |
 | `obstacle` | Rechteck | Hindernis |
 
-## GameStates (`/game/stats`, arg 1)
+## Round States (`/game/stats`, arg 1)
 
 | Wert | Name | Bedeutung | `time_left` |
 | --- | --- | --- | --- |
@@ -47,16 +49,16 @@ Neue Typen brauchen nur eine zusätzliche Shape in `receiver.py` → `ENTITY_SHA
 
 ## Regeln (Sender-seitig)
 
-- **Konstanten müssen in Sender und Receiver übereinstimmen:** GameStates, `START_ZONE_RADIUS_MM`, Startzonen-Defaults (`MUST MATCH`).
+- **Konstanten müssen in Sender und Receiver übereinstimmen:** Round States, Entity-Typen, `START_ZONE_RADIUS_MM`, Startzonen-Defaults (`MUST MATCH`).
 - WAIT → beide Spieler in Startzone → READY (3 s Countdown); verlässt einer die Zone → zurück zu WAIT.
-- PLAYING: Timer läuft ab (`GAME_TIME_S`, aktuell 30). GAMEOVER: 10 s Anzeige → automatisch zurück zu WAIT.
+- PLAYING: Round-Timer läuft ab (pro Mode, `roundSeconds`; Coin Hunt 30 s, `null` = kein Timer). Bei Zeitablauf gewinnt standardmässig der höhere Score. GAMEOVER: 10 s Anzeige → automatisch zurück zu WAIT.
 
 ## Mode 1 – Coin Hunt (`coinHunt`)
 
 - Münzen einsammeln: `< COLLECT_RADIUS_MM` (300) → Score++; Respawn (Feldrand 500 mm, min. 800 mm zu Spielern, Fairness `|d1-d2| <= 1200 mm`).
-- **Hazards:** progressive — 1 rote Gefahr nach `ENEMY_SPAWN_COINS_1` (3), eine 2. nach `ENEMY_SPAWN_COINS_2` (6) gesammelten Münzen (beide zusammen). Gefahren bewegen sich mit `ENEMY_SPEED_MM_S` (600) diagonal, prallen an den Feldgrenzen ab und bedrohen **beide** Spieler (neutral). Bei Berührung prallt die Gefahr ab (kein Teleport).
-- **Lives:** je 3 (`START_LIVES`). Gefahr-Berührung (`ENEMY_CATCH_RADIUS_MM` = 350) → −1 Life + 2 s Unverwundbarkeit. 0 Lives → Runde endet, der andere gewinnt (`roundWinner`).
-- **Powerups** (spawnen alle `POWERUP_INTERVAL_S` = 8 s, Lebensdauer 15 s): MAGNET (zieht die nächste gefangene Münze, 5 s), INVIS (Spieler ist 5 s unberührbar für Gefahren), FREEZE (Gefahren stehen still, 4 s), DOUBLE (Münzen zählen doppelt), LIFE (+1, max 5).
+- **Hazards:** progressive — 1 roter Hazard nach 3, ein 2. nach 6 (`hazardAfterCoins`) gesammelten Münzen (beide zusammen). Hazards bewegen sich mit `hazardSpeedMmS` (600) diagonal, prallen an den Feldgrenzen ab und bedrohen **beide** Spieler (neutral). Bei Berührung prallt der Hazard ab (kein Teleport).
+- **Lives:** je 3 (`startLives`). Hazard-Berührung (`hazardCatchRadiusMm` = 350) → −1 Life + 2 s Unverwundbarkeit. 0 Lives → Runde endet, der andere gewinnt; verlieren beide gleichzeitig das letzte Life → unentschieden.
+- **Powerups** (spawnen alle `POWERUP_INTERVAL_S` = 8 s, Lebensdauer 15 s): MAGNET (zieht die nächste gefangene Münze, 5 s), INVIS (Spieler ist 5 s unberührbar für Hazards), FREEZE (Hazards stehen still, 4 s), DOUBLE (Münzen zählen doppelt), LIFE (+1, max 5).
 - HUD via `/hud`: Lives beider Spieler + aktive Effekte.
 
 ## Mode-Registry (Sender, M-Taste)
@@ -67,7 +69,7 @@ Neue Typen brauchen nur eine zusätzliche Shape in `receiver.py` → `ENTITY_SHA
 ## Out-of-Bounds (`/game/oob`)
 
 - Session-seitig, gilt in allen Modes: Spieler ausserhalb `fieldBounds()` + `OOB_MARGIN_MM` (400) → Countdown ab `OOB_TIMEOUT_S` (5 s) läuft, bei Rückkehr Reset.
-- Countdown = 0 → Hook `GameMode.onPlayerOut`. Mode 1 (Coin Hunt) überschreibt ihn: −1 Leben, 2 s Unverwundbarkeit, Countdown startet neu; erst bei 0 Leben endet die Runde (der andere Spieler gewinnt). Ohne Überschreibung (Basisklasse) endet die Runde sofort.
+- Countdown = 0 → Hook `Round.playerOut` (alle Players, deren Frist in diesem Tick abläuft). Mode 1 (Coin Hunt) überschreibt ihn: −1 Leben, 2 s Unverwundbarkeit, Countdown startet neu; erst bei 0 Leben endet die Runde (der andere Spieler gewinnt). Ohne Überschreibung (Default) endet die Runde sofort: der andere Player gewinnt, beide gleichzeitig = unentschieden.
 - Warnung erscheint auf Sender und Receiver: `GO BACK NOW OR LOSE A LIFE` + Sekunden.
 - Kein Positions-Fix → kein Countdown (Tracking-Verlust wird nie bestraft).
 

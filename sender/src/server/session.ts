@@ -14,7 +14,7 @@ import {
   STATE_READY,
   STATE_WAIT,
   START_ZONE_RADIUS_MM,
-  type GameState,
+  type RoundState,
   type Vec2,
 } from "../shared/protocol.js";
 import type { EntityView } from "../shared/types.js";
@@ -72,7 +72,7 @@ export interface PlayerSessionView {
 }
 
 export interface SessionView {
-  state: GameState;
+  state: RoundState;
   /** READY: Countdown rounded up (>= 1). PLAYING: Round timer rounded down. Otherwise, or without a timer: null. */
   secondsLeft: number | null;
   mode: { id: string; name: string };
@@ -129,7 +129,7 @@ class SessionImpl implements Session {
   private modeIndex = 0;
   private mode: Mode;
 
-  private state: GameState = STATE_WAIT;
+  private state: RoundState = STATE_WAIT;
   private nowMs: number;
   private stateEnteredMs: number;
   private lastTickMs: number;
@@ -222,7 +222,7 @@ class SessionImpl implements Session {
 
   // ---------------------------- Round State ----------------------------
 
-  private enter(s: GameState): void {
+  private enter(s: RoundState): void {
     this.state = s;
     this.stateEnteredMs = this.nowMs;
     this.lastTickMs = this.nowMs;

@@ -7,13 +7,13 @@
 export const LISTEN_PORT = 8000; // receiver listens here; sender targets this
 export const OSC_LOCAL_PORT = 12000; // unused sender-side listen port (oscP5 compat)
 
-// ============================ GAME STATES ============================
+// ============================ ROUND STATES ============================
 export const STATE_WAIT = 0; // players must reach their start zones
 export const STATE_PLAYING = 1; // round running
 export const STATE_GAMEOVER = 2; // result screen, auto restart
 export const STATE_READY = 3; // countdown before round start
 
-export type GameState =
+export type RoundState =
   | typeof STATE_WAIT
   | typeof STATE_PLAYING
   | typeof STATE_GAMEOVER
@@ -62,11 +62,11 @@ export const ADDR_START_P2 = "/start/p2";
 export const ADDR_ANCHORS = "/anchors";
 
 // ============================ ENTITY TYPES ============================
-export type EntityType = "coin" | "enemy" | "powerup" | "zone" | "obstacle";
+export type EntityType = "coin" | "hazard" | "powerup" | "zone" | "obstacle";
 
 export const ENTITY_SHAPES: Record<string, string> = {
   coin: "circle",
-  enemy: "square",
+  hazard: "square",
   powerup: "ring",
   zone: "ring",
   obstacle: "rect",

@@ -2,7 +2,7 @@
 
 Der **Sender** (`sender/`) ist die Zentrale des Systems: Er liest die UWB-Distanzen
 der BU03-Anchors per USB ein, berechnet daraus die Spieler-Koordinaten
-(Trilateration + Filter), enthält die komplette Game-Logik (GameStates, Coin Hunt,
+(Trilateration + Filter), enthält die komplette Game-Logik (Round States, Coin Hunt,
 Scores) und schickt alles per **OSC** an die Receiver in den VR-Headsets. Zusätzlich
 stellt er eine **Web-Operator-UI** im Browser bereit.
 

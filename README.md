@@ -12,7 +12,7 @@ Die Evolution von *WeAre*. Spieler tragen VR-Headsets (Raspberry Pi) und UWB-Tag
 | **Tag**         | 2      | Ai-Thinker UWB Technology BU03 DW3000 Plan Kit | Pro Spieler ein Tag auf dem VR Headset                                                                          | -                  | -               |
 | **Anchor**      | 4      | Ai-Thinker UWB Technology BU03 DW3000 Plan Kit | Positioniert um das Spielfeld herum, definieren die Anchor das Koordinatensystem und messen Distanzen zu Tags   | -                  | Processor       |
 | **Processor**   | 1      | MacBook/Mini-PC (Node.js Sender)               | Liest UWB-Distanzen per USB (`serialport`) und berechnet Koordinaten (Trilateration + Filter)                   | Anchors            | GameEngine      |
-| **GameEngine**  | 1      | MacBook/Mini-PC (Node.js Sender)               | Steuert das ganze Spiel mit allen GameStates und Spiellogiken, sendet OSC                                       | Processor          | VR-Brille       |
+| **GameEngine**  | 1      | MacBook/Mini-PC (Node.js Sender)               | Steuert das ganze Spiel mit allen Round States und Spiellogiken, sendet OSC                                       | Processor          | VR-Brille       |
 | **VR-Brille**   | 2      | Raspberry Pi 3 mit VR-Display (800x480)        | Pro Spieler werden Koordinaten empfangen und das Spiel wird visualisiert (Python/Pygame)                         | GameEngine         | -               |
 | **Headset**     | 2      | _Tag und VR-Brille_                            | -                                                                                                               | -                  | -               |
 
@@ -37,7 +37,7 @@ Die Evolution von *WeAre*. Spieler tragen VR-Headsets (Raspberry Pi) und UWB-Tag
 ## Software
 
 ### Architektur (aktueller Stand)
-- **Sender** (`sender/`, Node.js + TypeScript + Vite): läuft auf einem MacBook/Mini-PC, das per USB am Anchor hängt. Liest Tag-Distanzen aus, berechnet Koordinaten, enthält die komplette Game-Logik (GameStates, Coin Hunt, Scores) und schickt alles per OSC an die Receiver. Dazu eine moderne **Web-App** im Browser: scharfes Retina-Canvas, kabellose Touch-Kalibrierung auf iPad/Handy, Virtual-Play ohne Hardware und ein **Stereo-Headset-Testmodus**.
+- **Sender** (`sender/`, Node.js + TypeScript + Vite): läuft auf einem MacBook/Mini-PC, das per USB am Anchor hängt. Liest Tag-Distanzen aus, berechnet Koordinaten, enthält die komplette Game-Logik (Round States, Coin Hunt, Scores) und schickt alles per OSC an die Receiver. Dazu eine moderne **Web-App** im Browser: scharfes Retina-Canvas, kabellose Touch-Kalibrierung auf iPad/Handy, Virtual-Play ohne Hardware und ein **Stereo-Headset-Testmodus**.
 - **Receiver** (`receiver/receiver.py`, Python/Pygame): läuft autark auf den beiden **Raspberry Pi 3** in den VR-Headsets. Empfängt OSC auf Port 8000 und rendert den Stereo-Split-Screen. Bewusst schlank (kein Browser), da der Pi 3 nur 1 GB RAM hat.
 - **OSC-Protokoll:** siehe `docs/osc-protocol.md`.
 

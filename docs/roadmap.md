@@ -59,7 +59,7 @@ sender/
 │   ├── modes/coinHunt.ts   # Mode 1: Coin Hunt
 │   ├── osc.ts              # OSC-UDP-Client (Port 8000)
 │   ├── setup.ts            # Kalibrierung, applyLayout (Kreisschnitt), config.json
-│   ├── virtualTags.ts      # Virtueller Spielmodus (WASD/Pfeile)
+│   ├── virtualTags.ts      # Virtual Play (WASD/Pfeile)
 │   └── wsServer.ts         # HTTP + WebSocket (statisch + Broadcast 30–60 Hz)
 ├── src/client/             # Web-Frontend (Vite)
 │   ├── main.ts             # WS-Client, Render-Loop, Shortcuts, Setup-Drag
@@ -94,7 +94,7 @@ sender/
    // ctx: positions, bounds, dt, random(), entities, endRound({winner, title?, subtitle?}), hit(p, s)
    ```
 
-2. **Generisches Entity-Protokoll.** Modes spawnen Entities (`coin`, `enemy`,
+2. **Generisches Entity-Protokoll.** Modes spawnen Entities (`coin`, `hazard`,
    `powerup`, `zone`, `obstacle`) über `ctx.entities.spawn({ type, x, y, radius, color })`.
    `sessionOsc.ts` synct sie per `/ent/upsert` + `/ent/pos` + `/ent/remove`. Der Receiver
    rendert sie generisch aus `type` + Farbe (`ENTITY_SHAPES` in `receiver.py`).
@@ -107,7 +107,7 @@ sender/
 | Phase | Ziel | Status |
 |---|---|---|
 | 0 | Shell-Refactor | ✅ done |
-| 1 | Virtueller Spielmodus (Debug ohne Hardware) | ✅ done |
+| 1 | Virtual Play (Debug ohne Hardware) | ✅ done |
 | 2 | OSC v2: generisches Entity-Protokoll + Receiver-Renderer | ✅ done |
 | 3 | Mode-Registry (`M`-Taste, `config.json`-Persistenz) | ✅ done |
 | 4 | Mode 1 – Coin Hunt (Münzen, Hazards, Lives, Powerups) | ✅ done (getunt) |
@@ -247,18 +247,18 @@ SDL_VIDEODRIVER=dummy BU03_FLIP_180=0 python3 receiver/receiver.py
 
 ## 7. Wichtige Werte zum Nachjustieren (Mode 1)
 
-Alle in `sender/src/server/modes/coinHunt.ts`:
+Alle in `sender/src/server/modes/coinHunt.ts` (`COIN_HUNT`):
 
 | Konstante | Wert | Bedeutung |
 | --- | --- | --- |
-| `COLLECT_RADIUS_MM` | 300 | Münz-Pickup-Distanz |
-| `ENEMY_SPAWN_COINS_1 / 2` | 3 / 6 | Hazard 1 / 2 spawnen nach N Münzen (beide zusammen) |
-| `ENEMY_SPEED_MM_S` | 600 | Hazard-Geschwindigkeit (diagonal, prallt ab) |
-| `ENEMY_CATCH_RADIUS_MM` | 350 | Treffer-Distanz |
-| `START_LIVES` | 3 | Leben pro Spieler |
-| `POWERUP_INTERVAL_S` | 8 | Abstand zwischen Powerups |
-| `MAGNET_PULL_MM_S` | 700 | Magnet: Coin wird zum Spieler gezogen |
-| `MAGNET_S / INVIS_S / FREEZE_S` | 5 / 5 / 4 | Effekt-Dauer |
+| `collectRadiusMm` | 300 | Münz-Pickup-Distanz |
+| `hazardAfterCoins` | 3 / 6 | Hazard 1 / 2 spawnen nach N Münzen (beide zusammen) |
+| `hazardSpeedMmS` | 600 | Hazard-Geschwindigkeit (diagonal, prallt ab) |
+| `hazardCatchRadiusMm` | 350 | Treffer-Distanz |
+| `startLives` | 3 | Leben pro Spieler |
+| `powerupIntervalS` | 8 | Abstand zwischen Powerups |
+| `magnetPullMmS` | 700 | Magnet: Coin wird zum Spieler gezogen |
+| `magnetS / invisS / freezeS` | 5 / 5 / 4 | Effekt-Dauer |
 
 ---
 

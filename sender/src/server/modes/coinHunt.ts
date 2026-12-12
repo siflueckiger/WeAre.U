@@ -107,7 +107,7 @@ class CoinHuntRound implements Round {
 
   display(): RoundDisplay {
     const hud: string[] = [];
-    if (this.freezeAll > 0) hud.push(`ENEMIES FROZEN ${Math.trunc(this.freezeAll)}s`);
+    if (this.freezeAll > 0) hud.push(`HAZARDS FROZEN ${Math.trunc(this.freezeAll)}s`);
     if (this.nextCoinDouble) hud.push("NEXT COIN x2");
     const player = (p: PlayerIndex) => {
       const effects: string[] = [];
@@ -220,7 +220,7 @@ class CoinHuntRound implements Round {
     const ang =
       (rand(ctx, 25, 65) * Math.PI) / 180 + Math.floor(ctx.random() * 4) * (Math.PI / 2);
     const ent = ctx.entities.spawn({
-      type: "enemy",
+      type: "hazard",
       x: pos[0],
       y: pos[1],
       radius: COIN_HUNT.hazardVisualMm,

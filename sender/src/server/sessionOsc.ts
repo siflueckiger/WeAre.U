@@ -3,7 +3,7 @@
  * Owns the wire encodings, the /game/stats throttle and the Entity diff; the
  * Session itself knows nothing about OSC.
  */
-import { STATE_GAMEOVER, STATE_PLAYING, type GameState } from "../shared/protocol.js";
+import { STATE_GAMEOVER, STATE_PLAYING, type RoundState } from "../shared/protocol.js";
 import type { EntityView } from "../shared/types.js";
 import type { OscClient } from "./osc.js";
 import type { SessionUpdate, SessionView } from "./session.js";
@@ -17,7 +17,7 @@ export class SessionOscPublisher {
   static INTERVAL_MS = 100;
 
   private lastSentMs = Number.NEGATIVE_INFINITY;
-  private lastState: GameState | null = null;
+  private lastState: RoundState | null = null;
   private sentEntities = new Map<number, EntityView>();
 
   constructor(private readonly osc: OscOut) {}
