@@ -7,8 +7,6 @@ export interface PlayerView {
   id: number;
   pos: Vec2 | null;
   trail: Vec2[];
-  /** walking direction in degrees (field frame, 0 = +x, 90 = +y); null = unknown */
-  heading: number | null;
   /** current speed in mm/s */
   speed: number;
   lastFixAgeMs: number; // ms since last fix, -1 when no fix

@@ -12,7 +12,6 @@ import {
   type Vec2,
 } from "../shared/protocol.js";
 import { nowMs } from "./clock.js";
-import { HeadingEstimator } from "./heading.js";
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -30,18 +29,9 @@ export class TagData {
   pos: Vec2 | null = null;
   lastFixMs = 0;
   trail: Vec2[] = [];
-  /** walking direction, see heading.ts */
-  heading = new HeadingEstimator();
 
   constructor(id: number) {
     this.id = id;
-  }
-
-  /** Records a new filtered Position: trail and walking direction. */
-  moved(p: Vec2): void {
-    this.trail.push(p);
-    if (this.trail.length > TRAIL_MAX) this.trail.shift();
-    this.heading.update(p);
   }
 }
 
@@ -125,7 +115,8 @@ export class Tracker {
       if (dt > 0) t.speedMs = dist(old, t.pos) / dt;
     }
 
-    t.moved(t.pos);
+    t.trail.push(t.pos);
+    if (t.trail.length > TRAIL_MAX) t.trail.shift();
     t.lastFixMs = now;
   }
 

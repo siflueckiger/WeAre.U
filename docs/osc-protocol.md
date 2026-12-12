@@ -8,10 +8,8 @@
 
 | Address | Args | Frequenz | Beschreibung |
 | --- | --- | --- | --- |
-| `/p1/pos` | x, y (mm), heading (°, optional) | pro Frame | Position Spieler 1 (Tag `0x0000`) |
-| `/p2/pos` | x, y (mm), heading (°, optional) | pro Frame | Position Spieler 2 (Tag `0x0001`) |
-
-`heading` ist die **Gehrichtung** (nicht die Blickrichtung), geschätzt aus den letzten Positionen (`sender/src/server/heading.ts`, Issue #27): 0° = +x (Richtung A3), 90° = +y (Richtung A1). Fehlt das Argument, ist die Richtung unbekannt (der Player hat sich noch keine 250 mm bewegt). Im Stand bleibt die letzte Richtung stehen. Receiver zeichnen dann einen Pfeil am Player-Punkt.
+| `/p1/pos` | x, y (mm) | pro Frame | Position Spieler 1 (Tag `0x0000`) |
+| `/p2/pos` | x, y (mm) | pro Frame | Position Spieler 2 (Tag `0x0001`) |
 | `/ent/upsert` | id, type, x, y, radius, r, g, b, label | bei Spawn/Änderung | Entity anlegen/aktualisieren (`label` optional) |
 | `/ent/pos` | id, x, y (mm) | 100 ms (10 Hz) | Entity-Position (bewegte Entities) |
 | `/ent/remove` | id | bei Despawn | Entity entfernen |
