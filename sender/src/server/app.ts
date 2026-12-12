@@ -34,6 +34,7 @@ import {
   type SessionUpdate,
   type SessionView,
 } from "./session.js";
+import { RoundLog, consoleAndFile } from "./roundLog.js";
 import { SessionOscPublisher } from "./sessionOsc.js";
 import { SetupMode, type SetupHost } from "./setup.js";
 import { Tracker } from "./tracker.js";
@@ -42,7 +43,10 @@ import { VirtualTags } from "./virtualTags.js";
 export interface AppArgs {
   headless: boolean;
   sim: boolean;
-  ip: string;
+  /** one OSC target per Headset */
+  ips: string[];
+  /** Round log file; "" = console only */
+  logFile: string;
   targetPort: number;
   portHint: string;
   webPort: number;
@@ -57,6 +61,10 @@ export class App implements SetupHost {
   osc: OscClient;
   session: Session;
   private sessionOsc: SessionOscPublisher;
+  private roundLog: RoundLog;
+  /** Headsets that boot after the Sender still get Mode, Start Zones and Anchors. */
+  static CONFIG_RESEND_MS = 2000;
+  private lastConfigMs = Number.NEGATIVE_INFINITY;
   startZones: [Vec2, Vec2] = [
     [DEFAULT_P1_START[0], DEFAULT_P1_START[1]],
     [DEFAULT_P2_START[0], DEFAULT_P2_START[1]],
@@ -74,8 +82,9 @@ export class App implements SetupHost {
   constructor(args: AppArgs) {
     this.args = args;
     this.tracker = new Tracker();
-    this.osc = new OscClient({ ip: args.ip, port: args.targetPort, enabled: true });
+    this.osc = new OscClient({ ips: args.ips, port: args.targetPort, enabled: true });
     this.sessionOsc = new SessionOscPublisher(this.osc);
+    this.roundLog = new RoundLog(consoleAndFile(args.logFile));
     this.session = createSession({ modes: [coinHunt], field: this.field(), now: nowMs() });
     this.virtual = new VirtualTags(this.tracker, this.osc, this.startZones[0], this.startZones[1]);
     this.setup = new SetupMode(this);
@@ -115,13 +124,11 @@ export class App implements SetupHost {
   // ============================ per-frame ============================
   update(): void {
     this.virtual.update();
+    const now = nowMs();
     if (this.appMode === "game") {
-      const now = nowMs();
-      this.sessionOsc.publish(
-        this.session.tick({ now, positions: this.positions(), field: this.field() }),
-        now,
-      );
+      this.publish(this.session.tick({ now, positions: this.positions(), field: this.field() }), now);
     }
+    if (now - this.lastConfigMs >= App.CONFIG_RESEND_MS) this.sendConfig();
     this.tickFps();
   }
 
@@ -210,8 +217,13 @@ export class App implements SetupHost {
   private command(cmd: OperatorCommand): SessionUpdate {
     const now = nowMs();
     const u = this.session.command(cmd, now);
-    this.sessionOsc.publish(u, now);
+    this.publish(u, now);
     return u;
+  }
+
+  private publish(u: SessionUpdate, now: number): void {
+    this.sessionOsc.publish(u, now);
+    this.roundLog.observe(u);
   }
 
   private positions(): Positions {
@@ -224,6 +236,7 @@ export class App implements SetupHost {
 
   /** One-shot config the Headsets need: Mode, Start Zones, Anchor Layout. */
   private sendConfig(): void {
+    this.lastConfigMs = nowMs();
     const { id, name } = this.session.view.mode;
     this.osc.mode(id, name);
     this.sendStartZones();
@@ -286,7 +299,7 @@ export class App implements SetupHost {
       serialConnected: this.serial.isConnected(),
       serialPort: this.serial.portName,
       serialStatus: this.serialStatus,
-      oscIp: this.osc.ip,
+      oscIp: this.osc.ips.join(", "),
       oscPort: this.osc.port,
       oscSent: this.osc.sent,
       frames: this.tracker.frames,

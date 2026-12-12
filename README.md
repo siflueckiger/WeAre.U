@@ -47,7 +47,7 @@ cd sender
 npm install
 npm start                       # Produktion, Web-UI auf http://<sender-ip>:3000, OSC -> 192.168.1.106:8000
 npm run sim                     # ohne Hardware: virtuelle Spieler (WASD / Pfeiltasten)
-npm start -- --ip 192.168.1.106 --target-port 8000   # Receiver-IP setzen
+npm start -- --ip 192.168.1.106 --ip 192.168.1.107   # eine IP pro Headset
 npm start -- --headless         # reiner Daemon ohne Web-UI
 npm run dev                     # Entwicklung (Vite 5173 + Server 3000)
 cd ..
