@@ -9,7 +9,8 @@ Python-Datei ohne Imports aus dem Sender.
 > ```bash
 > git clone https://github.com/siflueckiger/WeAre.U.git ~/WeAre.U
 > sudo apt install -y python3-pygame python3-pip
-> pip install python-osc            # ggf. mit --break-system-packages, s. u.
+> python3 -m venv --system-site-packages ~/WeAre.U/.venv
+> ~/WeAre.U/.venv/bin/pip install python-osc
 > mkdir -p ~/.config/autostart
 > cp ~/WeAre.U/receiver/autostart/weareu-receiver.desktop ~/.config/autostart/
 > sudo reboot
@@ -35,8 +36,21 @@ pip install python-osc
 Das Repo ist öffentlich, `git clone` / `git pull` braucht also kein GitHub-Login.
 
 Neuere Raspberry-Pi-OS-Versionen lehnen `pip install` systemweit mit
-„externally-managed-environment“ ab. Dann:
-`pip install --break-system-packages python-osc`.
+„externally-managed-environment“ ab. Zwei Wege:
+
+- **venv (empfohlen):**
+  ```bash
+  python3 -m venv --system-site-packages ~/WeAre.U/.venv
+  ~/WeAre.U/.venv/bin/pip install python-osc
+  ```
+  `--system-site-packages` lässt die venv das per `apt` installierte pygame mitbenutzen.
+  Von Hand dann mit `~/WeAre.U/.venv/bin/python3 receiver/receiver.py` starten
+  (oder vorher `source ~/WeAre.U/.venv/bin/activate`).
+- **System-Python:** `pip install --break-system-packages python-osc`.
+
+Der Autostart (Abschnitt 4) findet eine venv unter `~/WeAre.U/.venv`, `~/WeAre.U/venv`,
+`~/WeAre.U/receiver/.venv`, `~/WeAre.U/receiver/venv`, `~/.venv` oder `~/venv` selbst.
+Liegt sie woanders, verlinken: `ln -s <pfad-zur-venv> ~/WeAre.U/.venv`.
 
 ## 3. Starten (von Hand)
 
@@ -58,9 +72,11 @@ Neuere Raspberry-Pi-OS-Versionen lehnen `pip install` systemweit mit
 
 1. wartet bis zu 30 s, bis GitHub erreichbar ist (WLAN braucht nach dem Booten etwas),
 2. macht `git pull --ff-only` — klappt das nicht, startet die Version, die schon da ist,
-3. startet `receiver.py` und startet ihn nach einem Absturz nach 2 s neu;
+3. sucht eine venv (siehe Abschnitt 2), sonst nimmt es das System-Python, und prüft,
+   ob `python-osc` und `pygame` da sind,
+4. startet `receiver.py` und startet ihn nach einem Absturz nach 2 s neu;
    **ESC** beendet ihn endgültig (bis zum nächsten Login),
-4. schreibt alles nach `~/weareu-receiver.log`.
+5. schreibt alles nach `~/weareu-receiver.log`, inkl. welches Python benutzt wurde.
 
 Einrichten:
 
@@ -126,5 +142,8 @@ Oben links zeigt der Receiver eine Statuszeile:
   wurde das Skript nicht gestartet → prüfen, ob die `.desktop`-Datei in
   `~/.config/autostart/` liegt und das Repo wirklich unter `~/WeAre.U` liegt.
 - **„No available video device“:** Start per SSH ohne `DISPLAY=:0` bzw. `KMSDRM` (Abschnitt 3).
-- **`ModuleNotFoundError: pythonosc` / `pygame`:** Installation aus Abschnitt 2 fehlt.
+- **`ModuleNotFoundError: pythonosc` / `pygame`** oder im Log
+  `python-osc or pygame missing for …`: Von Hand lief es, im Autostart nicht? Dann war
+  von Hand eine venv aktiv, die der Autostart nicht findet → Zeile `python:` im Log
+  prüfen und die venv nach `~/WeAre.U/.venv` verlinken (Abschnitt 2).
 - **Bild auf dem Kopf:** `BU03_FLIP_180=0` setzen (Abschnitt 3).
