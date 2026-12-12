@@ -49,12 +49,13 @@ sender/
 ├── src/shared/             # Protokoll-Konstanten + WebSocket-Typen (Single Source of Truth)
 ├── src/server/             # Node-Backend
 │   ├── main.ts             # CLI (--headless/--sim/--ip/--target-port/--web-port/--fps)
-│   ├── app.ts              # Orchestrator (Tracker, Engine, OSC, Serial, Snapshot)
+│   ├── app.ts              # Orchestrator (Tracker, Session, OSC, Serial, Snapshot)
 │   ├── serial.ts           # serialport (115200, usbmodem, Auto-Reconnect) + CmdM:4-Parser
 │   ├── tracker.ts          # Trilateration (2x2-Det), Speed-Clamp 4200 mm/s, EMA 0.30
-│   ├── engine.ts           # State-Machine WAIT/READY/PLAYING/GAMEOVER, Timer, OOB
-│   ├── entities.ts         # EntityManager
-│   ├── modes/base.ts       # GameMode-Interface
+│   ├── session.ts          # Session: Round States, Countdown, Timer, Out of Bounds, Winner → Session View
+│   ├── sessionOsc.ts       # Session View → OSC (Throttle, Entity-Diff, Wire-Encodings)
+│   ├── entities.ts         # Entity-Registry der Session
+│   ├── modes/mode.ts       # Mode-Vertrag (Mode, Round, RoundContext)
 │   ├── modes/coinHunt.ts   # Mode 1: Coin Hunt
 │   ├── osc.ts              # OSC-UDP-Client (Port 8000)
 │   ├── setup.ts            # Kalibrierung, applyLayout (Kreisschnitt), config.json
@@ -66,37 +67,36 @@ sender/
 │   ├── hud.ts              # Header/Footer/Warnungen (DOM)
 │   ├── setupOverlay.ts     # Touch-Setup-Panel + Hit-Test
 │   └── virtualInput.ts     # Tastatur + Touch-D-Pads
-└── test/                   # vitest (parser, tracker, engine/OOB, coinHunt, osc)
+└── test/                   # vitest (parser, tracker, session, coinHunt, sessionOsc, osc)
 ```
 
 ### Die zwei Kern-Ideen
 
-1. **Engine vs. Modes trennen.** Die Engine besitzt die geteilte State-Machine
-   (`WAIT → READY → PLAYING → GAMEOVER`), Startzonen, Countdown, Runden-Timer und
-   Out-of-Bounds. Ein Mode implementiert nur den Runden-Inhalt über das
-   `GameMode`-Interface (`src/server/modes/base.ts`):
+1. **Session vs. Modes trennen.** Die **Session** (`src/server/session.ts`) besitzt
+   den Round-Ablauf (`WAIT → READY → PLAYING → GAMEOVER`), Start Zones, Countdown,
+   Round-Timer, Out-of-Bounds-Timing, Winner und Ergebnis-Text. Zeit und Positions
+   kommen bei jedem Aufruf herein; heraus kommt eine Session View, aus der sowohl
+   OSC als auch der Operator-Snapshot gebaut werden. Ein Mode implementiert nur den
+   Runden-Inhalt über den Vertrag in `src/server/modes/mode.ts`:
 
    ```ts
-   abstract class GameMode {
-     readonly id: string;
-     readonly displayName: string;
-     onModeEnter(): void {}
-     onRoundEnd(): void {}
-     abstract onRoundStart(): void;
-     abstract update(dt: number): void;
-     scores(): [number, number] { return [0, 0]; }
-     hudLines(): string[] { return []; }
-     resultText(): [string, string] | null { return null; }
-     playerLives(_p: number): number { return -1; }
-     playerEffects(_p: number): string[] { return []; }
-     playerInvuln(_p: number): number { return 0; }
-     onPlayerOut(player: number): void { /* default: Runde endet, anderer gewinnt */ }
+   interface Mode {                       // Instanz lebt bis zum nächsten Mode-Wechsel
+     id: string; name: string;
+     roundSeconds: number | null;         // null = kein Timer
+     startRound(ctx: RoundContext): Round; // neues Round-Objekt pro Round
    }
+   interface Round {                      // alles optional, Session hat Defaults
+     update?(ctx): void;
+     playerOut?(players, ctx): void;      // Default: anderer Player gewinnt, beide = unentschieden
+     timeUp?(ctx): void;                  // Default: höherer Score gewinnt
+     display?(): { scores?, hud?, players? };
+   }
+   // ctx: positions, bounds, dt, random(), entities, endRound({winner, title?, subtitle?}), hit(p, s)
    ```
 
 2. **Generisches Entity-Protokoll.** Modes spawnen Entities (`coin`, `enemy`,
-   `powerup`, `zone`, `obstacle`) über `entities.spawn(type, x, y, radius, color)`.
-   Die Engine synct sie per `/ent/upsert` + `/ent/pos` + `/ent/remove`. Der Receiver
+   `powerup`, `zone`, `obstacle`) über `ctx.entities.spawn({ type, x, y, radius, color })`.
+   `sessionOsc.ts` synct sie per `/ent/upsert` + `/ent/pos` + `/ent/remove`. Der Receiver
    rendert sie generisch aus `type` + Farbe (`ENTITY_SHAPES` in `receiver.py`).
    **Neue Modes brauchen keine Receiver-Änderung.**
 
@@ -133,27 +133,26 @@ stehen, um ins nächste Level zu kommen. Zwischen den Levels bewegen sich Hinder
 
 ### 4.3 Umsetzung
 
-1. **Neue Datei `sender/src/server/modes/coop.ts`** — Mode in `engine.ts`
-   registrieren: `this.modes = [new CoinHunt(this), new Coop(this)];`.
+1. **Neue Datei `sender/src/server/modes/coop.ts`** gegen den Mode-Vertrag in
+   `modes/mode.ts`; in `app.ts` registrieren: `createSession({ modes: [coinHunt, coop], … })`.
 
-2. **Kleine Engine-Erweiterung (`engine.ts`):**
-   - `GameMode.roundTimeS()` hinzufügen (Default `return GameEngine.GAME_TIME_S;`).
-   - `update()` nutzt `roundTimeS()`: bei `> 0` normaler Timer; bei `< 0`
-     `timeLeft = -1` (Signal „kein Timer“ an den Receiver) und **kein** Auto-Ende.
-   - Mode 2 überschreibt `roundTimeS()` mit `return -1;`.
-   - Receiver/Web-HUD zeichnet bei `time_left < 0` keinen Countdown.
+2. **Kein Timer:** `roundSeconds: null`. Die Session beendet die Round dann nie auf Zeit,
+   die Session View hat `secondsLeft: null`, und `sessionOsc.ts` sendet in PLAYING
+   `time_left = -1` an den Receiver (Engine-Erweiterung entfällt).
 
 3. **Kleiner Receiver-Fix (`receiver.py`):**
    - `draw_game_hud()` zeichnet den Countdown nur wenn `time_left >= 0`.
 
-4. **Mode-Logik (nutzt Engine-States):**
-   - `WAIT/READY`: Startzonen (Engine).
-   - `PLAYING`: Zielfelder erscheinen; beide Spieler hin, 1.5 s halten → Level fertig.
-   - Level fertig → `currentLevel++` (bzw. Run komplett beim letzten Level) →
-     `requestEnd()` → `GAMEOVER` mit `resultText()` → zurück zu `WAIT` → nächstes Level.
-   - Hindernis-Touch → `requestEnd()` mit `resultText` = „GETROFFEN!“ / „Nochmal!“,
+4. **Mode-Logik (die Session besitzt WAIT/READY/Countdown/Start Zones):**
+   - Die Mode-Instanz hält Level und Run (lebt bis zum nächsten Mode-Wechsel);
+     jede Round ist ein neues Round-Objekt aus `startRound(ctx)`.
+   - `startRound`: Goal Zones und Obstacles des *aktuellen* Levels spawnen.
+   - `update`: beide auf ihren Goal Zones, 1.5 s Hold → Level fertig → Level++
+     (bzw. Run komplett → Level 1) → `ctx.endRound({ winner: null, title: "LEVEL 2 GESCHAFFT!" })`.
+   - Obstacle-Touch → `ctx.endRound({ winner: null, title: "GETROFFEN!", subtitle: "Nochmal!" })`,
      **ohne** Level zu erhöhen (gleiches Level wird wiederholt).
-   - `onRoundStart()` setzt das *aktuelle* Level auf; nach komplettem Run → Reset auf Level 1.
+   - `playerOut` überschreiben: „AUSSERHALB!“ / „Nochmal!“, kein Winner (der
+     kompetitive Default „anderer Player gewinnt“ passt nicht zu Co-op).
 
 5. **Level-Daten (normalisiert [0..1]):**
    - Jedes Level = P1-Zone (nx, ny), P2-Zone (nx, ny), Liste von Hindernissen.
@@ -166,32 +165,36 @@ stehen, um ins nächste Level zu kommen. Zwischen den Levels bewegen sich Hinder
    - Zielfeld → `zone` (Ring, Spielerfarbe `C_P1`/`C_P2`, `ZONE_RADIUS_MM = 500`).
    - Hindernis → `obstacle` (Rechteck, `OBS_RADIUS_MM`), Bewegung über `/ent/pos`.
 
-7. **Hooks:**
-   - `hudLines()` → `"LEVEL 1/4"`.
-   - `resultText()` → `"LEVEL 2 GESCHAFFT!"` / `"ALLE LEVELS GESCHAFFT!"` / `"GETROFFEN!"`.
+7. **Anzeige:** `display()` → `{ hud: ["LEVEL 1/4"] }`; Ergebnis-Text kommt über `ctx.endRound`.
 
 ### 4.4 Konzept-Skizze (Pseudocode)
 
 ```ts
-class Coop extends GameMode {
-  readonly id = "coop";
-  readonly displayName = "Co-op Levels";
-  // ZONE_RADIUS_MM=500, ZONE_HOLD_S=1.5, OBS_RADIUS_MM=300, OBS_TOUCH_RADIUS_MM=450
-
-  currentLevel = 0; runComplete = false; hold = 0;
-  resultT: string | null = null; resultS: string | null = null;
-  z1!: Entity; z2!: Entity; obstacles: Obstacle[] = [];
-
-  override roundTimeS() { return -1; }            // kein Timer
-  override onModeEnter() { this.currentLevel = 0; this.runComplete = false; }
-  override onRoundStart() {
-    if (this.runComplete) { this.currentLevel = 0; this.runComplete = false; }
-    this.resultT = null; this.setupLevel(this.currentLevel);
-  }
-  override update(dt: number) { this.updateObstacles(dt); this.checkObstacleHit(); this.checkZones(dt); }
-  override scores(): [number, number] { return [0, 0]; }
-  override hudLines() { return [`LEVEL ${this.currentLevel + 1}/${LEVELS.length}`]; }
-  override resultText() { return this.resultT ? [this.resultT, this.resultS ?? ""] : null; }
+export function coop(): Mode {
+  let level = 0;                                     // überlebt Rounds, nicht Mode-Wechsel
+  return {
+    id: "coop", name: "Co-op Levels", roundSeconds: null,   // kein Timer
+    startRound(ctx) {
+      const zones = spawnGoalZones(ctx, LEVELS[level]);
+      const obstacles = spawnObstacles(ctx, LEVELS[level]);
+      let hold = 0;
+      return {
+        update(ctx) {
+          moveObstacles(obstacles, ctx.dt);
+          if (touchesAny(ctx.positions, obstacles))
+            return ctx.endRound({ winner: null, title: "GETROFFEN!", subtitle: "Nochmal!" });
+          hold = bothOnGoalZones(ctx.positions, zones) ? hold + ctx.dt : 0;
+          if (hold < ZONE_HOLD_S) return;
+          const runDone = ++level === LEVELS.length;
+          if (runDone) level = 0;
+          ctx.endRound({ winner: null, title: runDone ? "ALLE LEVELS GESCHAFFT!" : `LEVEL ${level} GESCHAFFT!` });
+        },
+        playerOut: (_players, ctx) =>
+          ctx.endRound({ winner: null, title: "AUSSERHALB!", subtitle: "Nochmal!" }),
+        display: () => ({ hud: [`LEVEL ${level + 1}/${LEVELS.length}`] }),
+      };
+    },
+  };
 }
 ```
 
@@ -215,7 +218,7 @@ class Coop extends GameMode {
 cd sender
 npm install
 npm run typecheck          # tsc, beide Configs
-npm test                   # vitest (24 Tests)
+npm test                   # vitest
 npm run build              # Vite-Client + tsc-Server -> dist/
 npm run sim                # virtuelle Spieler (WASD = P1, Pfeile = P2), Web-UI :3000
 npm start -- --headless    # reiner Daemon, kein Web-UI

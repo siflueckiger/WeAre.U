@@ -12,7 +12,17 @@ import {
   TAG1_ID,
   type Vec2,
 } from "../shared/protocol.js";
-import type { GameEngine } from "./engine.js";
+import type { Tracker } from "./tracker.js";
+
+/** What Setup Mode needs from the app. */
+export interface SetupHost {
+  readonly tracker: Tracker;
+  startZones: [Vec2, Vec2];
+  sendAnchors(): void;
+  sendStartZones(): void;
+  selectMode(id: string): void;
+  modeId(): string;
+}
 
 export const D_PAIRS: [number, number][] = [
   [0, 1],
@@ -28,12 +38,12 @@ export const LAYOUT_WARN_MM = 200;
 const CONFIG_FILE = process.env.WEAREU_CONFIG ?? resolve(process.cwd(), "config.json");
 
 export class SetupMode {
-  private engine: GameEngine;
+  private host: SetupHost;
   anchorD: number[] = [0, 0, 0, 0, 0, 0];
   status = "";
 
-  constructor(engine: GameEngine) {
-    this.engine = engine;
+  constructor(host: SetupHost) {
+    this.host = host;
     this.computeD();
   }
 
@@ -43,7 +53,7 @@ export class SetupMode {
 
   // ============================ geometry ============================
   computeD(): void {
-    const { ax, ay } = this.engine.tracker;
+    const { ax, ay } = this.host.tracker;
     for (let i = 0; i < D_PAIRS.length; i++) {
       const [a, b] = D_PAIRS[i];
       this.anchorD[i] = Math.hypot(ax[a] - ax[b], ay[a] - ay[b]);
@@ -75,49 +85,49 @@ export class SetupMode {
     ay[2] = Math.sqrt(y2sq);
     ax[3] = x3;
     ay[3] = Math.sqrt(y3sq);
-    this.engine.tracker.setAnchors(ax, ay);
+    this.host.tracker.setAnchors(ax, ay);
     const d23c = Math.hypot(ax[2] - ax[3], ay[2] - ay[3]);
     if (Math.abs(d23c - d23) > LAYOUT_WARN_MM) {
       this.status = `WARNUNG: A2-A3-Check (${d23c.toFixed(0)} vs ${d23.toFixed(0)})`;
     }
     this.computeD();
-    this.engine.sendAnchors();
+    this.host.sendAnchors();
   }
 
   standardLayout(): void {
-    this.engine.tracker.setAnchors([...DEFAULT_AX], [...DEFAULT_AY]);
+    this.host.tracker.setAnchors([...DEFAULT_AX], [...DEFAULT_AY]);
     this.computeD();
-    this.engine.sendAnchors();
+    this.host.sendAnchors();
     this.status = "Standard-Layout 3x7m gesetzt";
   }
 
   captureZone(player: number): void {
     const tid = player === 0 ? TAG0_ID : TAG1_ID;
-    const t = this.engine.tracker.tags.get(tid);
+    const t = this.host.tracker.tags.get(tid);
     if (t === undefined || t.pos === null) {
       this.status = `P${player + 1}: noch kein Positions-Fix`;
       return;
     }
-    if (player === 0) this.engine.p1Start = [t.pos[0], t.pos[1]];
-    else this.engine.p2Start = [t.pos[0], t.pos[1]];
-    this.engine.sendStartZones();
+    if (player === 0) this.host.startZones[0] = [t.pos[0], t.pos[1]];
+    else this.host.startZones[1] = [t.pos[0], t.pos[1]];
+    this.host.sendStartZones();
     this.status = `P${player + 1}-Start -> (${t.pos[0].toFixed(0)}, ${t.pos[1].toFixed(0)})`;
   }
 
   setAnchor(index: number, p: Vec2, commit: boolean): void {
     if (index < 0 || index > 3) return;
-    this.engine.tracker.ax[index] = p[0];
-    this.engine.tracker.ay[index] = p[1];
+    this.host.tracker.ax[index] = p[0];
+    this.host.tracker.ay[index] = p[1];
     if (commit) {
       this.computeD();
-      this.engine.sendAnchors();
+      this.host.sendAnchors();
     }
   }
 
   setZone(player: number, p: Vec2, commit: boolean): void {
-    if (player === 0) this.engine.p1Start = [p[0], p[1]];
-    else this.engine.p2Start = [p[0], p[1]];
-    if (commit) this.engine.sendStartZones();
+    if (player === 0) this.host.startZones[0] = [p[0], p[1]];
+    else this.host.startZones[1] = [p[0], p[1]];
+    if (commit) this.host.sendStartZones();
   }
 
   // ============================ config ============================
@@ -130,7 +140,7 @@ export class SetupMode {
     try {
       const j = JSON.parse(readFileSync(CONFIG_FILE, "utf8"));
       if (Array.isArray(j.AX) && j.AX.length === 4 && Array.isArray(j.AY) && j.AY.length === 4) {
-        this.engine.tracker.setAnchors(j.AX, j.AY);
+        this.host.tracker.setAnchors(j.AX, j.AY);
       }
       if (Array.isArray(j.D) && j.D.length === 6) {
         this.anchorD = j.D.map(Number);
@@ -138,12 +148,12 @@ export class SetupMode {
         this.computeD();
       }
       if (Array.isArray(j.P1_START) && j.P1_START.length === 2) {
-        this.engine.p1Start = [Number(j.P1_START[0]), Number(j.P1_START[1])];
+        this.host.startZones[0] = [Number(j.P1_START[0]), Number(j.P1_START[1])];
       }
       if (Array.isArray(j.P2_START) && j.P2_START.length === 2) {
-        this.engine.p2Start = [Number(j.P2_START[0]), Number(j.P2_START[1])];
+        this.host.startZones[1] = [Number(j.P2_START[0]), Number(j.P2_START[1])];
       }
-      if (typeof j.MODE === "string") this.engine.setModeById(j.MODE);
+      if (typeof j.MODE === "string") this.host.selectMode(j.MODE);
       console.log("config loaded:", CONFIG_FILE);
     } catch (e) {
       console.log("config load failed:", e);
@@ -154,12 +164,12 @@ export class SetupMode {
   saveConfig(): void {
     try {
       const j = {
-        AX: this.engine.tracker.ax,
-        AY: this.engine.tracker.ay,
+        AX: this.host.tracker.ax,
+        AY: this.host.tracker.ay,
         D: this.anchorD,
-        P1_START: [...this.engine.p1Start],
-        P2_START: [...this.engine.p2Start],
-        MODE: this.engine.mode.id,
+        P1_START: [...this.host.startZones[0]],
+        P2_START: [...this.host.startZones[1]],
+        MODE: this.host.modeId(),
       };
       writeFileSync(CONFIG_FILE, JSON.stringify(j, null, 2));
       this.status = "Config gespeichert";
