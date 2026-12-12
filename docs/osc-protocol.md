@@ -78,4 +78,5 @@ Neue Typen brauchen nur eine zusätzliche Shape in `receiver.py` → `ENTITY_SHA
 - Anchor-Distanzen eingeben → Auto-Layout; Startzonen per Tag-Capture (Z/X) oder Maus-Drag.
 - `V` speichert `sender/config.json`, `R` setzt Standard-Layout 3x7 m zurück.
 - Änderungen werden live per `/anchors`, `/start/p1`, `/start/p2` an die Receiver gesynct.
-- Standard-Layout: A0=(0,3000), A1=(0,0), A2=(7000,0), A3=(7000,3000); P1_START=(3000,1500), P2_START=(4000,1500).
+- Standard-Layout: A0=(0,0), A1=(0,3000), A2=(7000,3000), A3=(7000,0); P1_START=(3000,1500), P2_START=(4000,1500).
+- **Feste Anchor-Anordnung auf jedem Display** (y zeigt nach oben): A0 unten links, A1 oben links, A2 oben rechts, A3 unten rechts. Standard-Layout und Auto-Layout (A0 im Ursprung, A1 gerade nach oben, A2/A3 rechts) halten sich beide daran. Die Anchors müssen physisch in dieser Reihenfolge stehen (von oben gesehen im Uhrzeigersinn), sonst ist das Bild gespiegelt.

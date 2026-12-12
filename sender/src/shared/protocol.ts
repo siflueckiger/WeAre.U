@@ -28,9 +28,10 @@ export const STATE_NAMES: Record<number, string> = {
 
 // ============================ FIELD ============================
 // Anchor positions A0..A3 in mm -- standard 3x7m layout.
-// A0 top left, A1 bottom left, A2 bottom right, A3 top right.
+// Fixed display order (y points up on screen), also used by the auto-layout:
+// A0 bottom left, A1 top left, A2 top right, A3 bottom right.
 export const DEFAULT_AX = [0, 0, 7000, 7000];
-export const DEFAULT_AY = [3000, 0, 0, 3000];
+export const DEFAULT_AY = [0, 3000, 3000, 0];
 
 // Start positions per player (mm) -- centered, 1 m apart.
 export const DEFAULT_P1_START = [3000, 1500];

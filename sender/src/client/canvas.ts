@@ -95,6 +95,8 @@ export function renderField(
 /** Stereo (side-by-side) rendering matching the Pi headset receiver. */
 export const EYE_OFFSET_MM = 150;
 export const STEREO_MARGIN = 30;
+/** Each eye's picture is drawn this much smaller, centred (receiver.py VIEW_SCALE). */
+export const VIEW_SCALE = 0.9;
 
 export function renderStereo(
   ctx: CanvasRenderingContext2D,
@@ -107,35 +109,40 @@ export function renderStereo(
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, w, h);
   const eyeW = Math.floor(w / 2);
+  const viewW = Math.floor(eyeW * VIEW_SCALE);
+  const viewH = Math.floor(h * VIEW_SCALE);
+  const insetX = Math.floor((eyeW - viewW) / 2);
+  const insetY = Math.floor((h - viewH) / 2);
 
   // Left eye (parallax to the right), matches receiver.py (ox + off)
-  cam.computeUniform(game.anchors.ax, game.anchors.ay, eyeW, h, STEREO_MARGIN);
+  cam.computeUniform(game.anchors.ax, game.anchors.ay, viewW, viewH, STEREO_MARGIN);
   const off = EYE_OFFSET_MM * cam.s;
   ctx.save();
+  ctx.translate(insetX, insetY);
   ctx.beginPath();
-  ctx.rect(0, 0, eyeW, h);
+  ctx.rect(0, 0, viewW, viewH);
   ctx.clip();
   ctx.fillStyle = BG;
-  ctx.fillRect(0, 0, eyeW, h);
+  ctx.fillRect(0, 0, viewW, viewH);
   cam.ox += off;
   drawWorld(ctx, cam, game, false);
-  drawHitFlash(ctx, eyeW, h, game);
-  drawStereoOverlay(ctx, eyeW, h, game, true);
+  drawHitFlash(ctx, viewW, viewH, game);
+  drawStereoOverlay(ctx, viewW, viewH, game, true);
   ctx.restore();
 
   // Right eye (parallax to the left), matches receiver.py (ox - off)
-  cam.computeUniform(game.anchors.ax, game.anchors.ay, eyeW, h, STEREO_MARGIN);
+  cam.computeUniform(game.anchors.ax, game.anchors.ay, viewW, viewH, STEREO_MARGIN);
   ctx.save();
+  ctx.translate(eyeW + insetX, insetY);
   ctx.beginPath();
-  ctx.rect(eyeW, 0, eyeW, h);
+  ctx.rect(0, 0, viewW, viewH);
   ctx.clip();
-  ctx.translate(eyeW, 0);
   ctx.fillStyle = BG;
-  ctx.fillRect(0, 0, eyeW, h);
+  ctx.fillRect(0, 0, viewW, viewH);
   cam.ox -= off;
   drawWorld(ctx, cam, game, false);
-  drawHitFlash(ctx, eyeW, h, game);
-  drawStereoOverlay(ctx, eyeW, h, game, false);
+  drawHitFlash(ctx, viewW, viewH, game);
+  drawStereoOverlay(ctx, viewW, viewH, game, false);
   ctx.restore();
 
   // centre divider

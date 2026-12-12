@@ -66,25 +66,27 @@ export class SetupMode {
       this.status = "A0-A1 zu klein";
       return;
     }
-    const ax = [0, d01, 0, 0];
-    const ay = [0, 0, 0, 0];
-    const x2 = (d02 * d02 - d12 * d12 + d01 * d01) / (2 * d01);
-    let y2sq = d02 * d02 - x2 * x2;
-    const x3 = (d03 * d03 - d13 * d13 + d01 * d01) / (2 * d01);
-    let y3sq = d03 * d03 - x3 * x3;
+    // Same display order as the standard layout: A0 at the origin (bottom
+    // left), A1 straight up (top left), A2/A3 to the right (x > 0).
+    const ax = [0, 0, 0, 0];
+    const ay = [0, d01, 0, 0];
+    const y2 = (d02 * d02 - d12 * d12 + d01 * d01) / (2 * d01);
+    let x2sq = d02 * d02 - y2 * y2;
+    const y3 = (d03 * d03 - d13 * d13 + d01 * d01) / (2 * d01);
+    let x3sq = d03 * d03 - y3 * y3;
     this.status = "Layout berechnet";
-    if (y2sq < 0) {
+    if (x2sq < 0) {
       this.status = "WARNUNG: A2 inkonsistent - geklemmt";
-      y2sq = 0;
+      x2sq = 0;
     }
-    if (y3sq < 0) {
+    if (x3sq < 0) {
       this.status = "WARNUNG: A3 inkonsistent - geklemmt";
-      y3sq = 0;
+      x3sq = 0;
     }
-    ax[2] = x2;
-    ay[2] = Math.sqrt(y2sq);
-    ax[3] = x3;
-    ay[3] = Math.sqrt(y3sq);
+    ax[2] = Math.sqrt(x2sq);
+    ay[2] = y2;
+    ax[3] = Math.sqrt(x3sq);
+    ay[3] = y3;
     this.host.tracker.setAnchors(ax, ay);
     const d23c = Math.hypot(ax[2] - ax[3], ay[2] - ay[3]);
     if (Math.abs(d23c - d23) > LAYOUT_WARN_MM) {

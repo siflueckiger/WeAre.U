@@ -9,9 +9,10 @@ import pygame
 LISTEN_PORT = 8000
 
 # Anchor positions A0..A3 in mm -- standard 3x7m layout.
+# A0 bottom left, A1 top left, A2 top right, A3 bottom right.
 # Synced live from the sender via /anchors (setup mode); fallback below.
 AX = [0, 0, 7000, 7000]
-AY = [3000, 0, 0, 3000]
+AY = [0, 3000, 3000, 0]
 
 TRAIL_MAX = 60
 C_P1 = (0, 200, 255)
@@ -36,6 +37,11 @@ WINDOW_H = 480
 STALE_MS = 2000         # warn if no packets for this long
 
 MARGIN = 30             # px margin inside each eye viewport
+
+# Each eye's whole picture (field + HUD) is drawn this much smaller, centred,
+# because the headset lenses cut off the display edges.
+# Override: WEAREU_VIEW_SCALE=0.85 python receiver.py
+VIEW_SCALE = min(1.0, max(0.3, float(os.environ.get("WEAREU_VIEW_SCALE", "0.9"))))
 EYE_OFFSET_MM = 150     # horizontal parallax per eye in mm (0 = no stereo)
 
 # Rotate image 180 deg if display is mounted upside down.
@@ -502,17 +508,22 @@ def main():
                 running = False
         w, h = screen.get_size()
         eye_w = w // 2
-        left = pygame.Surface((eye_w, h))
-        right = pygame.Surface((eye_w, h))
-        s, ox, oy = update_transform(eye_w, h)
+        view_w = int(eye_w * VIEW_SCALE)
+        view_h = int(h * VIEW_SCALE)
+        inset_x = (eye_w - view_w) // 2
+        inset_y = (h - view_h) // 2
+        left = pygame.Surface((view_w, view_h))
+        right = pygame.Surface((view_w, view_h))
+        s, ox, oy = update_transform(view_w, view_h)
         off = EYE_OFFSET_MM * s
         render_eye(left, s, ox + off, oy, draw_debug_hud=True)
         render_eye(right, s, ox - off, oy, draw_debug_hud=False)
         if FLIP_180:
             left = pygame.transform.flip(left, True, True)
             right = pygame.transform.flip(right, True, True)
-        screen.blit(left, (0, 0))
-        screen.blit(right, (eye_w, 0))
+        screen.fill((0, 0, 0))
+        screen.blit(left, (inset_x, inset_y))
+        screen.blit(right, (eye_w + inset_x, inset_y))
         pygame.draw.line(screen, (60, 60, 60), (eye_w, 0), (eye_w, h), 2)
         pygame.display.flip()
         clock.tick(60)
