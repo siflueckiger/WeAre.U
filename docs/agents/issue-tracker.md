@@ -2,6 +2,8 @@
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
+> **Ignore issues #1–#17.** They are personal notes by the maintainers (hardware, 3D printing, show planning, other project ideas), not work items. Don't triage, label, comment on, close, or pick them up. Tracked work starts at #18.
+
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
