@@ -23,7 +23,7 @@ import {
   TAG0_ID,
   type Vec2,
 } from "../shared/protocol.js";
-import type { Entity } from "./entities.js";
+import type { EntityView } from "../shared/types.js";
 
 export type OscArg =
   | { t: "i"; v: number }
@@ -143,7 +143,7 @@ export class OscClient {
   }
 
   // ---- entities ----
-  entUpsert(e: Entity): void {
+  entUpsert(e: EntityView): void {
     this.send(ADDR_ENT_UPSERT, [
       i(e.id),
       s(e.type),
@@ -157,7 +157,7 @@ export class OscClient {
     ]);
   }
 
-  entPos(e: Entity): void {
+  entPos(e: EntityView): void {
     this.send(ADDR_ENT_POS, [i(e.id), f(e.x), f(e.y)]);
   }
 

@@ -1,64 +1,70 @@
 /**
- * Generic entity system (coins, hazards, powerups, zones, obstacles).
- * Modes spawn/remove entities here; the engine syncs them over OSC.
- * Ported from `sender_py/entities.py`.
+ * Entity storage owned by the Session. Modes spawn, move and remove Entities
+ * through the EntityRegistry in their RoundContext; the Session copies the
+ * visible ones into the Session View. Ids are never reused, so a Receiver can
+ * key on them safely.
  */
 import type { EntityType, Vec3 } from "../shared/protocol.js";
+import type { EntityView } from "../shared/types.js";
+import type { EntityHandle, EntityRegistry, EntitySpec } from "./modes/mode.js";
 
-export class Entity {
-  id: number;
-  type: EntityType;
-  x: number;
-  y: number;
-  radius: number;
-  color: Vec3;
-  label: string;
+class Entity implements EntityHandle {
   visible = true;
-  needsUpsert = true;
+  label: string;
 
   constructor(
-    id: number,
-    type: EntityType,
-    x: number,
-    y: number,
-    radius: number,
-    color: Vec3,
-    label = "",
+    readonly id: number,
+    readonly type: EntityType,
+    public x: number,
+    public y: number,
+    readonly radius: number,
+    readonly color: Vec3,
+    label: string,
   ) {
-    this.id = id;
-    this.type = type;
-    this.x = x;
-    this.y = y;
-    this.radius = radius;
-    this.color = color;
     this.label = label;
   }
 }
 
-export class EntityManager {
-  entities = new Map<number, Entity>();
-  removedIds: number[] = [];
+export class Entities implements EntityRegistry {
+  private readonly byId = new Map<number, Entity>();
   private nextId = 0;
 
-  spawn(type: EntityType, x: number, y: number, radius: number, color: Vec3, label = ""): Entity {
-    const e = new Entity(this.nextId, type, x, y, radius, color, label);
-    this.nextId += 1;
-    this.entities.set(e.id, e);
+  spawn(spec: EntitySpec): EntityHandle {
+    const e = new Entity(
+      this.nextId++,
+      spec.type,
+      spec.x,
+      spec.y,
+      spec.radius,
+      spec.color,
+      spec.label ?? "",
+    );
+    this.byId.set(e.id, e);
     return e;
   }
 
-  remove(eid: number): void {
-    if (this.entities.delete(eid)) {
-      this.removedIds.push(eid);
-    }
+  remove(entity: EntityHandle): void {
+    this.byId.delete(entity.id);
   }
 
   clear(): void {
-    for (const eid of this.entities.keys()) this.removedIds.push(eid);
-    this.entities.clear();
+    this.byId.clear();
   }
 
-  values(): IterableIterator<Entity> {
-    return this.entities.values();
+  views(): EntityView[] {
+    const out: EntityView[] = [];
+    for (const e of this.byId.values()) {
+      if (!e.visible) continue;
+      out.push({
+        id: e.id,
+        type: e.type,
+        x: e.x,
+        y: e.y,
+        radius: e.radius,
+        color: e.color,
+        label: e.label,
+      });
+    }
+    return out;
   }
 }

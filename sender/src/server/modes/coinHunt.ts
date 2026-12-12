@@ -1,455 +1,337 @@
 /**
- * Mode 1: Coin Hunt.
- *
- * Competitive coin collection. Bouncing hazards spawn progressively as coins are
- * collected and are neutral (dangerous to BOTH players). Powerups change the
- * rules. Direct port of `sender_py/modes/coin_hunt.py` / `sender/Mode_CoinHunt.pde`.
+ * Coin Hunt: competitive Mode. Both Players collect Coins; bouncing Hazards
+ * spawn as Coins are collected and hit any Player. Powerups grant Effects.
+ * Lives, Hits and Invulnerability live here, not in the Session.
  */
-import { TAG0_ID, TAG1_ID, type Vec2, type Vec3 } from "../../shared/protocol.js";
-import type { Entity } from "../entities.js";
-import type { GameEngine } from "../engine.js";
-import { GameMode } from "./base.js";
+import type { Vec2, Vec3 } from "../../shared/protocol.js";
+import {
+  otherPlayer,
+  type EntityHandle,
+  type Mode,
+  type PlayerIndex,
+  type Round,
+  type RoundContext,
+  type RoundDisplay,
+} from "./mode.js";
+
+export const COIN_HUNT = {
+  roundSeconds: 30,
+
+  collectRadiusMm: 300,
+  coinMarginMm: 500,
+  coinMinDistPlayerMm: 800,
+  coinFairDiffMm: 1200,
+  coinVisualMm: 120,
+
+  hazardSpeedMmS: 600,
+  hazardCatchRadiusMm: 350,
+  hazardVisualMm: 200,
+  hazardSpawnSafeMm: 1200,
+  /** total Coins collected after which the 1st and 2nd Hazard appear */
+  hazardAfterCoins: [3, 6] as const,
+
+  startLives: 3,
+  maxLives: 5,
+  invulnerableS: 2.0,
+
+  powerupIntervalS: 8,
+  powerupLifetimeS: 15,
+  powerupCollectRadiusMm: 400,
+  powerupVisualMm: 200,
+  magnetPullMmS: 700,
+  magnetS: 5,
+  invisS: 5,
+  freezeS: 4,
+} as const;
 
 const C_COIN: Vec3 = [255, 220, 40];
-const C_ENEMY: Vec3 = [255, 60, 60];
+const C_HAZARD: Vec3 = [255, 60, 60];
 
-/** Must match GameEngine.OOB_TIMEOUT_S (5 s). */
-const OOB_TIMEOUT_S = 5;
+type PowerupKind = "MAGNET" | "INVIS" | "FREEZE" | "DOUBLE" | "LIFE";
+const POWERUPS: { kind: PowerupKind; label: string; color: Vec3 }[] = [
+  { kind: "MAGNET", label: "MAG", color: [120, 220, 255] },
+  { kind: "INVIS", label: "INV", color: [180, 140, 255] },
+  { kind: "FREEZE", label: "FRE", color: [120, 255, 200] },
+  { kind: "DOUBLE", label: "DOU", color: [255, 200, 120] },
+  { kind: "LIFE", label: "LIF", color: [255, 120, 200] },
+];
 
-const PU_MAGNET = 0;
-const PU_INVIS = 1;
-const PU_FREEZE = 2;
-const PU_DOUBLE = 3;
-const PU_LIFE = 4;
-
-class Enemy {
-  constructor(
-    public ent: Entity,
-    public vx: number,
-    public vy: number,
-  ) {}
+export function coinHunt(): Mode {
+  return {
+    id: "coinHunt",
+    name: "Coin Hunt",
+    roundSeconds: COIN_HUNT.roundSeconds,
+    startRound: (ctx) => new CoinHuntRound(ctx),
+  };
 }
 
-export class CoinHunt extends GameMode {
-  override readonly id = "coinHunt";
-  override readonly displayName = "Coin Hunt";
+interface Hazard {
+  ent: EntityHandle;
+  vx: number;
+  vy: number;
+}
 
-  // coins
-  static COLLECT_RADIUS_MM = 300;
-  static COIN_MARGIN_MM = 500;
-  static COIN_MIN_DIST_PLAYER_MM = 800;
-  static COIN_FAIR_DIFF_MM = 1200;
-  static COIN_VISUAL_MM = 120;
+class CoinHuntRound implements Round {
+  private scores: [number, number] = [0, 0];
+  private lives: [number, number] = [COIN_HUNT.startLives, COIN_HUNT.startLives];
+  private invuln: [number, number] = [0, 0];
+  private magnet: [number, number] = [0, 0];
+  private invis: [number, number] = [0, 0];
+  private freezeAll = 0;
+  private nextCoinDouble = false;
+  private coin: EntityHandle | null = null;
+  private hazards: Hazard[] = [];
+  private powerup: { ent: EntityHandle; kind: PowerupKind; lifeS: number } | null = null;
+  private powerupTimer: number = COIN_HUNT.powerupIntervalS;
 
-  // hazards
-  static ENEMY_SPEED_MM_S = 600;
-  static ENEMY_CATCH_RADIUS_MM = 350;
-  static ENEMY_VISUAL_MM = 200;
-  static ENEMY_SPAWN_SAFE_MM = 1200;
-  static ENEMY_SPAWN_COINS_1 = 3;
-  static ENEMY_SPAWN_COINS_2 = 6;
-
-  // lives
-  static START_LIVES = 3;
-  static MAX_LIVES = 5;
-  static INVULN_S = 2.0;
-
-  // powerups
-  static POWERUP_INTERVAL_S = 8;
-  static POWERUP_LIFETIME_S = 15;
-  static POWERUP_COLLECT_RADIUS_MM = 400;
-  static POWERUP_VISUAL_MM = 200;
-  static MAGNET_PULL_MM_S = 700;
-  static MAGNET_S = 5;
-  static INVIS_S = 5;
-  static FREEZE_S = 4;
-
-  scoreP1 = 0;
-  scoreP2 = 0;
-  coin: Entity | null = null;
-  lives: [number, number] = [CoinHunt.START_LIVES, CoinHunt.START_LIVES];
-  invuln: [number, number] = [0, 0];
-  magnet: [number, number] = [0, 0];
-  invis: [number, number] = [0, 0];
-  freezeAll = 0;
-  nextCoinDouble = false;
-  enemies: Enemy[] = [];
-  powerup: Entity | null = null;
-  powerupType = PU_MAGNET;
-  powerupTimer = CoinHunt.POWERUP_INTERVAL_S;
-  powerupLife = 0;
-
-  constructor(engine: GameEngine) {
-    super(engine);
+  constructor(ctx: RoundContext) {
+    this.spawnCoin(ctx);
   }
 
-  // ============================ lifecycle ============================
-  override onRoundEnd(): void {
-    this.coin = null;
-    this.powerup = null;
-    this.enemies = [];
-    this.freezeAll = 0;
-    this.nextCoinDouble = false;
-    for (let i = 0; i < 2; i++) {
-      this.invuln[i] = 0;
-      this.magnet[i] = 0;
-      this.invis[i] = 0;
-    }
+  // ---------------------------- Round hooks ----------------------------
+
+  update(ctx: RoundContext): void {
+    this.tickTimers(ctx.dt);
+    this.pullMagnetCoin(ctx);
+    this.moveHazards(ctx);
+    this.updatePowerup(ctx);
+    this.collectCoin(ctx);
+    this.endIfOutOfLives(ctx);
   }
 
-  override onRoundStart(): void {
-    this.scoreP1 = 0;
-    this.scoreP2 = 0;
-    this.engine.entities.clear();
-    this.coin = null;
-    this.powerup = null;
-    this.enemies = [];
-    for (let i = 0; i < 2; i++) {
-      this.lives[i] = CoinHunt.START_LIVES;
-      this.invuln[i] = 0;
-      this.magnet[i] = 0;
-      this.invis[i] = 0;
-    }
-    this.freezeAll = 0;
-    this.nextCoinDouble = false;
-    this.powerupTimer = CoinHunt.POWERUP_INTERVAL_S;
-    this.spawnCoin();
+  /** Out of Bounds costs a Life, not the Round. */
+  playerOut(players: readonly PlayerIndex[], ctx: RoundContext): void {
+    for (const p of players) this.hit(p, ctx);
+    this.endIfOutOfLives(ctx);
   }
 
-  /** Out of bounds costs one life (not the round); only 0 lives ends it. */
-  override onPlayerOut(player: number): void {
-    this.lives[player] -= 1;
-    this.invuln[player] = CoinHunt.INVULN_S;
-    console.log(`P${player + 1} out of bounds! -1 life, remaining: ${this.lives[player]}`);
-    this.engine.osc.hit(player, CoinHunt.INVULN_S);
-    this.engine.oobCountdown[player] = OOB_TIMEOUT_S;
-    this.engine.oobActive[player] = false;
-    if (this.lives[player] <= 0) {
-      this.engine.roundWinner = player === 0 ? 2 : 1;
-      console.log(`P${player + 1} ran out of lives (out of bounds) -> round over`);
-      this.engine.requestEnd();
-    }
+  display(): RoundDisplay {
+    const hud: string[] = [];
+    if (this.freezeAll > 0) hud.push(`ENEMIES FROZEN ${Math.trunc(this.freezeAll)}s`);
+    if (this.nextCoinDouble) hud.push("NEXT COIN x2");
+    const player = (p: PlayerIndex) => {
+      const effects: string[] = [];
+      if (this.magnet[p] > 0) effects.push(`MAGNET ${Math.trunc(this.magnet[p])}s`);
+      if (this.invis[p] > 0) effects.push(`INVIS ${Math.trunc(this.invis[p])}s`);
+      return { lives: this.lives[p], effects, invulnerableS: this.invuln[p] };
+    };
+    return { scores: [...this.scores], hud, players: [player(0), player(1)] };
   }
 
-  override update(dt: number): void {
-    this.tickTimers(dt);
-    this.updateMagnet(dt);
-    this.updateEnemies(dt);
-    this.updatePowerup(dt);
-    if (this.coin !== null) this.collectCoinCheck();
+  // ---------------------------- Lives ----------------------------
+
+  private hit(p: PlayerIndex, ctx: RoundContext): void {
+    this.lives[p] -= 1;
+    this.invuln[p] = COIN_HUNT.invulnerableS;
+    ctx.hit(p, COIN_HUNT.invulnerableS);
   }
 
-  // ============================ data ============================
-  override scores(): [number, number] {
-    return [this.scoreP1, this.scoreP2];
+  private endIfOutOfLives(ctx: RoundContext): void {
+    const out = ([0, 1] as const).filter((p) => this.lives[p] <= 0);
+    if (out.length === 2) ctx.endRound({ winner: null });
+    else if (out.length === 1) ctx.endRound({ winner: otherPlayer(out[0]) });
   }
 
-  override hudLines(): string[] {
-    const lines: string[] = [];
-    if (this.freezeAll > 0) lines.push(`ENEMIES FROZEN ${Math.trunc(this.freezeAll)}s`);
-    if (this.nextCoinDouble) lines.push("NEXT COIN x2");
-    return lines;
-  }
-
-  override playerLives(player: number): number {
-    return this.lives[player];
-  }
-
-  override playerEffects(player: number): string[] {
-    const fx: string[] = [];
-    if (this.magnet[player] > 0) fx.push(`MAGNET ${Math.trunc(this.magnet[player])}s`);
-    if (this.invis[player] > 0) fx.push(`INVIS ${Math.trunc(this.invis[player])}s`);
-    return fx;
-  }
-
-  override playerInvuln(player: number): number {
-    return this.invuln[player];
-  }
-
-  // ============================ timers ============================
-  tickTimers(dt: number): void {
+  private tickTimers(dt: number): void {
     this.freezeAll = Math.max(0, this.freezeAll - dt);
-    for (let i = 0; i < 2; i++) {
-      this.invuln[i] = Math.max(0, this.invuln[i] - dt);
-      this.magnet[i] = Math.max(0, this.magnet[i] - dt);
-      this.invis[i] = Math.max(0, this.invis[i] - dt);
+    for (const p of [0, 1] as const) {
+      this.invuln[p] = Math.max(0, this.invuln[p] - dt);
+      this.magnet[p] = Math.max(0, this.magnet[p] - dt);
+      this.invis[p] = Math.max(0, this.invis[p] - dt);
     }
   }
 
-  // ============================ coins ============================
-  updateMagnet(dt: number): void {
-    if (this.coin === null) return;
-    let best = -1;
+  // ---------------------------- Coins ----------------------------
+
+  private pullMagnetCoin(ctx: RoundContext): void {
+    const coin = this.coin;
+    if (coin === null) return;
+    let best: Vec2 | null = null;
     let bestD = Number.POSITIVE_INFINITY;
-    for (let p = 0; p < 2; p++) {
-      if (this.magnet[p] <= 0) continue;
-      const t = this.engine.tags.get(p === 0 ? TAG0_ID : TAG1_ID);
-      if (t === undefined || t.pos === null) continue;
-      const d = dist(t.pos, [this.coin.x, this.coin.y]);
+    for (const p of [0, 1] as const) {
+      const pos = ctx.positions[p];
+      if (this.magnet[p] <= 0 || pos === null) continue;
+      const d = dist(pos, [coin.x, coin.y]);
       if (d < bestD) {
         bestD = d;
-        best = p;
+        best = pos;
       }
     }
-    if (best < 0) return;
-    const t = this.engine.tags.get(best === 0 ? TAG0_ID : TAG1_ID);
-    if (t === undefined || t.pos === null) return;
-    const dx = t.pos[0] - this.coin.x;
-    const dy = t.pos[1] - this.coin.y;
-    const d = Math.hypot(dx, dy);
-    if (d < 1) return;
-    const step = Math.min(CoinHunt.MAGNET_PULL_MM_S * dt, d);
-    this.coin.x += (dx / d) * step;
-    this.coin.y += (dy / d) * step;
+    if (best === null || bestD < 1) return;
+    const step = Math.min(COIN_HUNT.magnetPullMmS * ctx.dt, bestD);
+    coin.x += ((best[0] - coin.x) / bestD) * step;
+    coin.y += ((best[1] - coin.y) / bestD) * step;
   }
 
-  collectCoinCheck(): void {
-    if (this.coin === null) return;
-    for (let p = 0; p < 2; p++) {
-      const t = this.engine.tags.get(p === 0 ? TAG0_ID : TAG1_ID);
-      if (t === undefined || t.pos === null) continue;
-      if (dist(t.pos, [this.coin.x, this.coin.y]) < CoinHunt.COLLECT_RADIUS_MM) {
-        this.collectCoin(p);
-        break;
-      }
-    }
-  }
+  private collectCoin(ctx: RoundContext): void {
+    const coin = this.coin;
+    if (coin === null) return;
+    const p = ([0, 1] as const).find((i) => {
+      const pos = ctx.positions[i];
+      return pos !== null && dist(pos, [coin.x, coin.y]) < COIN_HUNT.collectRadiusMm;
+    });
+    if (p === undefined) return;
 
-  collectCoin(player: number): void {
-    const gain = this.nextCoinDouble ? 2 : 1;
+    this.scores[p] += this.nextCoinDouble ? 2 : 1;
     this.nextCoinDouble = false;
-    if (player === 0) this.scoreP1 += gain;
-    else this.scoreP2 += gain;
-    console.log(
-      `P${player + 1} collected coin (+${gain}) -> P1:${this.scoreP1} P2:${this.scoreP2}`,
-    );
-    if (this.magnet[player] > 0) {
-      this.magnet[player] = 0;
-      console.log(`P${player + 1} magnet consumed on coin capture`);
-    }
-    if (this.coin !== null) this.engine.entities.remove(this.coin.id);
+    this.magnet[p] = 0; // a magnet is used up by its owner's capture
+    ctx.entities.remove(coin);
     this.coin = null;
-    this.maybeSpawnEnemies();
-    this.spawnCoin();
+    this.maybeSpawnHazard(ctx);
+    this.spawnCoin(ctx);
   }
 
-  spawnCoin(): void {
-    const b = this.engine.fieldBounds();
-    const t0 = this.engine.tags.get(TAG0_ID);
-    const t1 = this.engine.tags.get(TAG1_ID);
-    for (let k = 0; k < 100; k++) {
-      const x = rand(b[0] + CoinHunt.COIN_MARGIN_MM, b[1] - CoinHunt.COIN_MARGIN_MM);
-      const y = rand(b[2] + CoinHunt.COIN_MARGIN_MM, b[3] - CoinHunt.COIN_MARGIN_MM);
-      const d0 = t0 && t0.pos ? dist([x, y], t0.pos) : Number.POSITIVE_INFINITY;
-      const d1 = t1 && t1.pos ? dist([x, y], t1.pos) : Number.POSITIVE_INFINITY;
-      if (Math.min(d0, d1) < CoinHunt.COIN_MIN_DIST_PLAYER_MM) continue;
-      if (t0 && t1 && t0.pos && t1.pos && Math.abs(d0 - d1) > CoinHunt.COIN_FAIR_DIFF_MM) continue;
-      this.coin = this.engine.entities.spawn("coin", x, y, CoinHunt.COIN_VISUAL_MM, C_COIN);
+  private spawnCoin(ctx: RoundContext): void {
+    const [p0, p1] = ctx.positions;
+    let pos: Vec2 | null = null;
+    for (let k = 0; k < 100 && pos === null; k++) {
+      const c = this.randomPoint(ctx);
+      const d0 = p0 ? dist(c, p0) : Number.POSITIVE_INFINITY;
+      const d1 = p1 ? dist(c, p1) : Number.POSITIVE_INFINITY;
+      if (Math.min(d0, d1) < COIN_HUNT.coinMinDistPlayerMm) continue;
+      if (p0 && p1 && Math.abs(d0 - d1) > COIN_HUNT.coinFairDiffMm) continue;
+      pos = c;
+    }
+    pos ??= this.randomPoint(ctx);
+    this.coin = ctx.entities.spawn({
+      type: "coin",
+      x: pos[0],
+      y: pos[1],
+      radius: COIN_HUNT.coinVisualMm,
+      color: C_COIN,
+    });
+  }
+
+  // ---------------------------- Hazards ----------------------------
+
+  private maybeSpawnHazard(ctx: RoundContext): void {
+    const total = this.scores[0] + this.scores[1];
+    const [first, second] = COIN_HUNT.hazardAfterCoins;
+    if (
+      (this.hazards.length === 0 && total >= first) ||
+      (this.hazards.length === 1 && total >= second)
+    ) {
+      this.spawnHazard(ctx);
+    }
+  }
+
+  private spawnHazard(ctx: RoundContext): void {
+    const pos = this.randomFarPoint(ctx, COIN_HUNT.hazardSpawnSafeMm);
+    const ang =
+      (rand(ctx, 25, 65) * Math.PI) / 180 + Math.floor(ctx.random() * 4) * (Math.PI / 2);
+    const ent = ctx.entities.spawn({
+      type: "enemy",
+      x: pos[0],
+      y: pos[1],
+      radius: COIN_HUNT.hazardVisualMm,
+      color: C_HAZARD,
+    });
+    this.hazards.push({
+      ent,
+      vx: Math.cos(ang) * COIN_HUNT.hazardSpeedMmS,
+      vy: Math.sin(ang) * COIN_HUNT.hazardSpeedMmS,
+    });
+  }
+
+  private moveHazards(ctx: RoundContext): void {
+    const [minX, maxX, minY, maxY] = ctx.bounds;
+    const m = COIN_HUNT.hazardVisualMm;
+    for (const h of this.hazards) {
+      if (this.freezeAll <= 0) {
+        h.ent.x += h.vx * ctx.dt;
+        h.ent.y += h.vy * ctx.dt;
+        if (h.ent.x < minX + m) [h.ent.x, h.vx] = [minX + m, Math.abs(h.vx)];
+        if (h.ent.x > maxX - m) [h.ent.x, h.vx] = [maxX - m, -Math.abs(h.vx)];
+        if (h.ent.y < minY + m) [h.ent.y, h.vy] = [minY + m, Math.abs(h.vy)];
+        if (h.ent.y > maxY - m) [h.ent.y, h.vy] = [maxY - m, -Math.abs(h.vy)];
+      }
+      for (const p of [0, 1] as const) {
+        const pos = ctx.positions[p];
+        if (this.invis[p] > 0 || this.invuln[p] > 0 || pos === null) continue;
+        if (dist([h.ent.x, h.ent.y], pos) < COIN_HUNT.hazardCatchRadiusMm) {
+          this.hit(p, ctx);
+          h.vx = -h.vx; // deflect instead of teleporting
+          h.vy = -h.vy;
+        }
+      }
+    }
+  }
+
+  // ---------------------------- Powerups ----------------------------
+
+  private updatePowerup(ctx: RoundContext): void {
+    const pu = this.powerup;
+    if (pu === null) {
+      this.powerupTimer -= ctx.dt;
+      if (this.powerupTimer <= 0) this.spawnPowerup(ctx);
       return;
     }
-    this.coin = this.engine.entities.spawn(
-      "coin",
-      rand(b[0] + CoinHunt.COIN_MARGIN_MM, b[1] - CoinHunt.COIN_MARGIN_MM),
-      rand(b[2] + CoinHunt.COIN_MARGIN_MM, b[3] - CoinHunt.COIN_MARGIN_MM),
-      CoinHunt.COIN_VISUAL_MM,
-      C_COIN,
-    );
+    pu.lifeS -= ctx.dt;
+    const p =
+      pu.lifeS <= 0
+        ? undefined
+        : ([0, 1] as const).find((i) => {
+            const pos = ctx.positions[i];
+            return (
+              pos !== null && dist(pos, [pu.ent.x, pu.ent.y]) < COIN_HUNT.powerupCollectRadiusMm
+            );
+          });
+    if (pu.lifeS > 0 && p === undefined) return;
+    if (p !== undefined) this.applyPowerup(pu.kind, p);
+    ctx.entities.remove(pu.ent);
+    this.powerup = null;
+    this.powerupTimer = COIN_HUNT.powerupIntervalS;
   }
 
-  // ============================ hazards ============================
-  maybeSpawnEnemies(): void {
-    const total = this.scoreP1 + this.scoreP2;
-    if (this.enemies.length === 0 && total >= CoinHunt.ENEMY_SPAWN_COINS_1) {
-      this.spawnEnemy();
-    } else if (this.enemies.length === 1 && total >= CoinHunt.ENEMY_SPAWN_COINS_2) {
-      this.spawnEnemy();
-    }
+  private spawnPowerup(ctx: RoundContext): void {
+    const def = POWERUPS[Math.floor(ctx.random() * POWERUPS.length)];
+    const pos = this.randomFarPoint(ctx, COIN_HUNT.coinMinDistPlayerMm);
+    const ent = ctx.entities.spawn({
+      type: "powerup",
+      x: pos[0],
+      y: pos[1],
+      radius: COIN_HUNT.powerupVisualMm,
+      color: def.color,
+      label: def.label,
+    });
+    this.powerup = { ent, kind: def.kind, lifeS: COIN_HUNT.powerupLifetimeS };
   }
 
-  spawnEnemy(): void {
-    const pos = this.randomFarPoint(CoinHunt.ENEMY_SPAWN_SAFE_MM);
-    const ang =
-      (rand(25, 65) * Math.PI) / 180 + Math.floor(Math.random() * 4) * (Math.PI / 2);
-    const vx = Math.cos(ang) * CoinHunt.ENEMY_SPEED_MM_S;
-    const vy = Math.sin(ang) * CoinHunt.ENEMY_SPEED_MM_S;
-    const e = this.engine.entities.spawn("enemy", pos[0], pos[1], CoinHunt.ENEMY_VISUAL_MM, C_ENEMY);
-    this.enemies.push(new Enemy(e, vx, vy));
-    console.log(`Hazard spawned (${this.enemies.length})`);
-  }
-
-  updateEnemies(dt: number): void {
-    const b = this.engine.fieldBounds();
-    const m = CoinHunt.ENEMY_VISUAL_MM;
-    for (const en of this.enemies) {
-      if (this.freezeAll <= 0) {
-        en.ent.x += en.vx * dt;
-        en.ent.y += en.vy * dt;
-        if (en.ent.x < b[0] + m) {
-          en.ent.x = b[0] + m;
-          en.vx = Math.abs(en.vx);
-        }
-        if (en.ent.x > b[1] - m) {
-          en.ent.x = b[1] - m;
-          en.vx = -Math.abs(en.vx);
-        }
-        if (en.ent.y < b[2] + m) {
-          en.ent.y = b[2] + m;
-          en.vy = Math.abs(en.vy);
-        }
-        if (en.ent.y > b[3] - m) {
-          en.ent.y = b[3] - m;
-          en.vy = -Math.abs(en.vy);
-        }
-      }
-      for (let p = 0; p < 2; p++) {
-        if (this.invis[p] > 0 || this.invuln[p] > 0) continue;
-        const td = this.engine.tags.get(p === 0 ? TAG0_ID : TAG1_ID);
-        if (td === undefined || td.pos === null) continue;
-        if (dist([en.ent.x, en.ent.y], td.pos) < CoinHunt.ENEMY_CATCH_RADIUS_MM) {
-          this.catchPlayer(p, en);
-        }
-      }
-    }
-  }
-
-  catchPlayer(player: number, en: Enemy): void {
-    this.lives[player] -= 1;
-    this.invuln[player] = CoinHunt.INVULN_S;
-    console.log(`P${player + 1} hit by hazard! lives=${this.lives[player]}`);
-    this.engine.osc.hit(player, CoinHunt.INVULN_S);
-    en.vx = -en.vx;
-    en.vy = -en.vy;
-    if (this.lives[player] <= 0) {
-      this.engine.roundWinner = player === 0 ? 2 : 1;
-      this.engine.requestEnd();
-    }
-  }
-
-  // ============================ powerups ============================
-  updatePowerup(dt: number): void {
-    if (this.powerup !== null) {
-      this.powerupLife -= dt;
-      if (this.powerupLife <= 0) {
-        this.engine.entities.remove(this.powerup.id);
-        this.powerup = null;
-        this.powerupTimer = CoinHunt.POWERUP_INTERVAL_S;
-        return;
-      }
-      for (let p = 0; p < 2; p++) {
-        const t = this.engine.tags.get(p === 0 ? TAG0_ID : TAG1_ID);
-        if (t === undefined || t.pos === null) continue;
-        if (dist(t.pos, [this.powerup.x, this.powerup.y]) < CoinHunt.POWERUP_COLLECT_RADIUS_MM) {
-          this.applyPowerup(this.powerupType, p);
-          this.engine.entities.remove(this.powerup.id);
-          this.powerup = null;
-          this.powerupTimer = CoinHunt.POWERUP_INTERVAL_S;
-          return;
-        }
-      }
-    } else {
-      this.powerupTimer -= dt;
-      if (this.powerupTimer <= 0) this.spawnPowerup();
-    }
-  }
-
-  spawnPowerup(): void {
-    this.powerupType = Math.floor(Math.random() * 5);
-    const pos = this.randomFarPoint(CoinHunt.COIN_MIN_DIST_PLAYER_MM);
-    this.powerup = this.engine.entities.spawn(
-      "powerup",
-      pos[0],
-      pos[1],
-      CoinHunt.POWERUP_VISUAL_MM,
-      this.powerupColor(this.powerupType),
-    );
-    this.powerup.label = this.powerupLabel(this.powerupType);
-    this.powerupLife = CoinHunt.POWERUP_LIFETIME_S;
-    console.log("Powerup spawned:", this.powerupName(this.powerupType));
-  }
-
-  powerupColor(t: number): Vec3 {
-    switch (t) {
-      case PU_MAGNET:
-        return [120, 220, 255];
-      case PU_INVIS:
-        return [180, 140, 255];
-      case PU_FREEZE:
-        return [120, 255, 200];
-      case PU_DOUBLE:
-        return [255, 200, 120];
-      default:
-        return [255, 120, 200];
-    }
-  }
-
-  powerupLabel(t: number): string {
-    switch (t) {
-      case PU_MAGNET:
-        return "MAG";
-      case PU_INVIS:
-        return "INV";
-      case PU_FREEZE:
-        return "FRE";
-      case PU_DOUBLE:
-        return "DOU";
-      default:
-        return "LIF";
-    }
-  }
-
-  powerupName(t: number): string {
-    switch (t) {
-      case PU_MAGNET:
-        return "MAGNET";
-      case PU_INVIS:
-        return "INVIS";
-      case PU_FREEZE:
-        return "FREEZE";
-      case PU_DOUBLE:
-        return "DOUBLE";
-      default:
-        return "LIFE";
-    }
-  }
-
-  applyPowerup(t: number, player: number): void {
-    switch (t) {
-      case PU_MAGNET:
-        this.magnet[player] = CoinHunt.MAGNET_S;
+  private applyPowerup(kind: PowerupKind, p: PlayerIndex): void {
+    switch (kind) {
+      case "MAGNET":
+        this.magnet[p] = COIN_HUNT.magnetS;
         break;
-      case PU_INVIS:
-        this.invis[player] = CoinHunt.INVIS_S;
+      case "INVIS":
+        this.invis[p] = COIN_HUNT.invisS;
         break;
-      case PU_FREEZE:
-        this.freezeAll = CoinHunt.FREEZE_S;
+      case "FREEZE":
+        this.freezeAll = COIN_HUNT.freezeS;
         break;
-      case PU_DOUBLE:
+      case "DOUBLE":
         this.nextCoinDouble = true;
         break;
-      case PU_LIFE:
-        this.lives[player] = Math.min(this.lives[player] + 1, CoinHunt.MAX_LIVES);
+      case "LIFE":
+        this.lives[p] = Math.min(this.lives[p] + 1, COIN_HUNT.maxLives);
         break;
     }
-    console.log(`P${player + 1} got ${this.powerupName(t)}`);
   }
 
-  // ============================ helpers ============================
-  randomFarPoint(minDist: number): Vec2 {
-    const b = this.engine.fieldBounds();
-    const t0 = this.engine.tags.get(TAG0_ID);
-    const t1 = this.engine.tags.get(TAG1_ID);
+  // ---------------------------- geometry ----------------------------
+
+  private randomPoint(ctx: RoundContext): Vec2 {
+    const [minX, maxX, minY, maxY] = ctx.bounds;
+    const m = COIN_HUNT.coinMarginMm;
+    return [rand(ctx, minX + m, maxX - m), rand(ctx, minY + m, maxY - m)];
+  }
+
+  private randomFarPoint(ctx: RoundContext, minDist: number): Vec2 {
     for (let k = 0; k < 100; k++) {
-      const x = rand(b[0] + CoinHunt.COIN_MARGIN_MM, b[1] - CoinHunt.COIN_MARGIN_MM);
-      const y = rand(b[2] + CoinHunt.COIN_MARGIN_MM, b[3] - CoinHunt.COIN_MARGIN_MM);
-      const d0 = t0 && t0.pos ? dist([x, y], t0.pos) : Number.POSITIVE_INFINITY;
-      const d1 = t1 && t1.pos ? dist([x, y], t1.pos) : Number.POSITIVE_INFINITY;
-      if (Math.min(d0, d1) < minDist) continue;
-      return [x, y];
+      const c = this.randomPoint(ctx);
+      const near = ctx.positions.some((p) => p !== null && dist(c, p) < minDist);
+      if (!near) return c;
     }
-    return [
-      rand(b[0] + CoinHunt.COIN_MARGIN_MM, b[1] - CoinHunt.COIN_MARGIN_MM),
-      rand(b[2] + CoinHunt.COIN_MARGIN_MM, b[3] - CoinHunt.COIN_MARGIN_MM),
-    ];
+    return this.randomPoint(ctx);
   }
 }
 
@@ -457,6 +339,6 @@ function dist(a: Vec2, b: Vec2): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
 }
 
-function rand(min: number, max: number): number {
-  return min + Math.random() * (max - min);
+function rand(ctx: RoundContext, min: number, max: number): number {
+  return min + ctx.random() * (max - min);
 }

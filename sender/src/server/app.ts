@@ -1,31 +1,41 @@
 /**
- * Application orchestrator: owns the tracker, engine, OSC output, serial input
+ * Application orchestrator: owns the tracker, Session, OSC output, serial input
  * and the virtual-play fallback. The WebSocket server drives it and reads
  * snapshots from it.
  */
 import {
-  STATE_GAMEOVER,
+  DEFAULT_P1_START,
+  DEFAULT_P2_START,
+  STATE_NAMES,
+  STATE_PLAYING,
   STATE_READY,
   STATE_WAIT,
   TAG0_ID,
   TAG1_ID,
-  type GameState,
   type Vec2,
 } from "../shared/protocol.js";
 import type {
   ClientMessage,
-  EntityView,
   GameView,
   PlayerView,
   StatusView,
   VirtualKey,
 } from "../shared/types.js";
 import { nowMs } from "./clock.js";
-import { EntityManager } from "./entities.js";
-import { GameEngine } from "./engine.js";
+import { coinHunt } from "./modes/coinHunt.js";
 import { OscClient } from "./osc.js";
 import { SerialReader } from "./serial.js";
-import { SetupMode } from "./setup.js";
+import {
+  createSession,
+  type Field,
+  type OperatorCommand,
+  type Positions,
+  type Session,
+  type SessionUpdate,
+  type SessionView,
+} from "./session.js";
+import { SessionOscPublisher } from "./sessionOsc.js";
+import { SetupMode, type SetupHost } from "./setup.js";
 import { Tracker } from "./tracker.js";
 import { VirtualTags } from "./virtualTags.js";
 
@@ -41,12 +51,16 @@ export interface AppArgs {
 
 export type AppMode = "game" | "setup";
 
-export class App {
+export class App implements SetupHost {
   readonly args: AppArgs;
   tracker: Tracker;
   osc: OscClient;
-  entities: EntityManager;
-  engine: GameEngine;
+  session: Session;
+  private sessionOsc: SessionOscPublisher;
+  startZones: [Vec2, Vec2] = [
+    [DEFAULT_P1_START[0], DEFAULT_P1_START[1]],
+    [DEFAULT_P2_START[0], DEFAULT_P2_START[1]],
+  ];
   setup: SetupMode;
   virtual: VirtualTags;
   serial: SerialReader;
@@ -61,21 +75,10 @@ export class App {
     this.args = args;
     this.tracker = new Tracker();
     this.osc = new OscClient({ ip: args.ip, port: args.targetPort, enabled: true });
-    this.entities = new EntityManager();
-    this.engine = new GameEngine(
-      this.osc,
-      this.tracker,
-      this.entities,
-      [3000, 1500],
-      [4000, 1500],
-    );
-    this.virtual = new VirtualTags(
-      this.tracker,
-      this.osc,
-      this.engine.p1Start,
-      this.engine.p2Start,
-    );
-    this.setup = new SetupMode(this.engine);
+    this.sessionOsc = new SessionOscPublisher(this.osc);
+    this.session = createSession({ modes: [coinHunt], field: this.field(), now: nowMs() });
+    this.virtual = new VirtualTags(this.tracker, this.osc, this.startZones[0], this.startZones[1]);
+    this.setup = new SetupMode(this);
     this.serial = new SerialReader({
       onFrame: (f) => this.onFrame(f.tagid, f.mask, f.kalman),
       onStatus: (t) => {
@@ -88,11 +91,8 @@ export class App {
   // ============================ startup ============================
   start(): void {
     this.setup.loadConfig();
-    this.virtual.setZones(this.engine.p1Start, this.engine.p2Start);
-    this.engine.mode.onModeEnter();
-    this.engine.sendModeOsc();
-    this.engine.sendStartZones();
-    this.engine.sendAnchors();
+    this.virtual.setZones(this.startZones[0], this.startZones[1]);
+    this.sendConfig();
     if (this.args.sim) this.virtual.enable();
     this.serial.start();
   }
@@ -116,8 +116,11 @@ export class App {
   update(): void {
     this.virtual.update();
     if (this.appMode === "game") {
-      this.engine.update();
-      this.engine.sendGameOsc();
+      const now = nowMs();
+      this.sessionOsc.publish(
+        this.session.tick({ now, positions: this.positions(), field: this.field() }),
+        now,
+      );
     }
     this.tickFps();
   }
@@ -135,16 +138,9 @@ export class App {
   // ============================ app mode ============================
   setAppMode(mode: AppMode): void {
     if (mode === this.appMode) return;
-    if (mode === "setup") {
-      this.engine.resetRound();
-      this.appMode = "setup";
-    } else {
-      this.appMode = "game";
-      this.engine.resetRound();
-      this.engine.sendModeOsc();
-      this.engine.sendStartZones();
-      this.engine.sendAnchors();
-    }
+    this.appMode = mode;
+    this.command({ kind: "reset" });
+    if (mode === "game") this.sendConfig();
   }
 
   toggleAppMode(): void {
@@ -158,24 +154,20 @@ export class App {
         this.setAppMode(msg.mode);
         break;
       case "reset":
-        this.engine.resetRound();
+        this.command({ kind: "reset" });
         if (this.virtual.on) this.virtual.resetPlayers();
         console.log("round reset (R)");
         break;
       case "start":
-        if (this.engine.state === STATE_WAIT || this.engine.state === STATE_READY) {
-          this.engine.debugStartRound();
-        } else if (this.engine.state === STATE_GAMEOVER) {
-          this.engine.resetRound();
-        }
+        this.command({ kind: "startRound" });
         break;
       case "nextMode":
-        this.engine.nextMode();
+        this.command({ kind: "nextMode" });
         break;
       case "virtual":
         if (msg.on === this.virtual.on) break;
-        this.engine.resetRound();
-        this.virtual.setZones(this.engine.p1Start, this.engine.p2Start);
+        this.command({ kind: "reset" });
+        this.virtual.setZones(this.startZones[0], this.startZones[1]);
         if (msg.on) this.virtual.enable();
         else this.virtual.disable();
         break;
@@ -214,49 +206,72 @@ export class App {
     }
   }
 
+  // ============================ Session ============================
+  private command(cmd: OperatorCommand): SessionUpdate {
+    const now = nowMs();
+    const u = this.session.command(cmd, now);
+    this.sessionOsc.publish(u, now);
+    return u;
+  }
+
+  private positions(): Positions {
+    return [this.tracker.tags.get(TAG0_ID)?.pos ?? null, this.tracker.tags.get(TAG1_ID)?.pos ?? null];
+  }
+
+  private field(): Field {
+    return { bounds: this.tracker.fieldBounds(), startZones: this.startZones };
+  }
+
+  /** One-shot config the Headsets need: Mode, Start Zones, Anchor Layout. */
+  private sendConfig(): void {
+    const { id, name } = this.session.view.mode;
+    this.osc.mode(id, name);
+    this.sendStartZones();
+    this.sendAnchors();
+  }
+
+  // ============================ SetupHost ============================
+  sendAnchors(): void {
+    this.osc.anchors(this.tracker.ax, this.tracker.ay);
+  }
+
+  sendStartZones(): void {
+    this.osc.startZones(this.startZones[0], this.startZones[1]);
+  }
+
+  selectMode(id: string): void {
+    this.command({ kind: "selectMode", id });
+  }
+
+  modeId(): string {
+    return this.session.view.mode.id;
+  }
+
   // ============================ snapshots ============================
   snapshot(): { game: GameView; status: StatusView } {
     const now = nowMs();
-    const players: [PlayerView, PlayerView] = [
-      this.buildPlayer(0, now),
-      this.buildPlayer(1, now),
-    ];
-    const entities: EntityView[] = [];
-    for (const e of this.entities.values()) {
-      if (!e.visible) continue;
-      entities.push({
-        id: e.id,
-        type: e.type,
-        x: e.x,
-        y: e.y,
-        radius: e.radius,
-        color: e.color,
-        label: e.label,
-      });
-    }
-    const rt = this.engine.state === STATE_GAMEOVER ? this.engine.mode.resultText() : null;
-
+    const v = this.session.view;
     const game: GameView = {
-      state: this.engine.state as GameState,
-      stateName: this.engine.stateName(),
-      timeLeft: this.engine.timeLeft,
-      centerValue: this.engine.centerValue(),
-      p1Score: this.engine.mode.scores()[0],
-      p2Score: this.engine.mode.scores()[1],
-      winner: this.engine.roundWinner,
-      modeId: this.engine.mode.id,
-      modeName: this.engine.mode.displayName,
-      hudLines: this.engine.mode.hudLines(),
-      resultTitle: rt ? rt[0] : null,
-      resultSubtitle: rt && rt.length > 1 ? rt[1] : null,
-      players,
+      state: v.state,
+      stateName: STATE_NAMES[v.state] ?? "?",
+      timeLeft: v.secondsLeft ?? 0,
+      centerValue: centerValue(v),
+      p1Score: v.scores[0],
+      p2Score: v.scores[1],
+      winner: v.winner === null ? -1 : v.winner + 1,
+      modeId: v.mode.id,
+      modeName: v.mode.name,
+      hudLines: v.hud,
+      resultTitle: v.result?.title ?? null,
+      resultSubtitle: v.result?.subtitle ?? null,
+      players: [this.buildPlayer(v, 0, now), this.buildPlayer(v, 1, now)],
       oob: [
-        { seconds: this.engine.oobCountdown[0], active: this.engine.oobActive[0] },
-        { seconds: this.engine.oobCountdown[1], active: this.engine.oobActive[1] },
+        { seconds: v.players[0].outOfBounds.secondsLeft, active: v.players[0].outOfBounds.active },
+        { seconds: v.players[1].outOfBounds.secondsLeft, active: v.players[1].outOfBounds.active },
       ],
-      entities,
+      entities: v.entities,
       anchors: { ax: [...this.tracker.ax], ay: [...this.tracker.ay] },
-      startZones: [[...this.engine.p1Start], [...this.engine.p2Start]],
+      startZones: [[...this.startZones[0]], [...this.startZones[1]]],
     };
 
     let unknownTagId: number | null = null;
@@ -294,20 +309,29 @@ export class App {
     return { game, status };
   }
 
-  private buildPlayer(id: number, now: number): PlayerView {
+  private buildPlayer(v: SessionView, id: 0 | 1, now: number): PlayerView {
     const tag = this.tracker.tags.get(id === 0 ? TAG0_ID : TAG1_ID);
-    const zone: Vec2 = id === 0 ? this.engine.p1Start : this.engine.p2Start;
-    const invuln = this.engine.mode.playerInvuln(id);
+    const p = v.players[id];
     return {
       id,
       pos: tag?.pos ?? null,
-      trail: tag?.trail.map((p) => [p[0], p[1]] as Vec2) ?? [],
+      trail: tag?.trail.map((q) => [q[0], q[1]] as Vec2) ?? [],
       speed: tag?.speedMs ?? 0,
       lastFixAgeMs: tag && tag.lastFixMs ? now - tag.lastFixMs : -1,
-      lives: this.engine.mode.playerLives(id),
-      effects: this.engine.mode.playerEffects(id),
-      inZone: this.engine.inZone(tag, zone),
-      invuln,
+      lives: p.lives ?? -1,
+      effects: p.effects,
+      inZone: p.inStartZone,
+      invuln: p.invulnerableS,
     };
   }
+}
+
+/** The big centre text of the Operator HUD. */
+function centerValue(v: SessionView): string {
+  if (v.state === STATE_WAIT) {
+    return v.players.every((p) => p.inStartZone) ? "STARTING" : "WAITING";
+  }
+  if (v.state === STATE_READY) return String(v.secondsLeft ?? "");
+  if (v.state === STATE_PLAYING) return v.secondsLeft === null ? "" : `${v.secondsLeft}s`;
+  return "GAME OVER";
 }
