@@ -365,6 +365,39 @@ function drawHitRings(
   }
 }
 
+/** Walking-direction arrow next to a Player dot (mirrors receiver.py draw_heading_arrow). */
+export const HEADING_ARROW_PX = 22;
+
+function drawHeadingArrow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  headingDeg: number,
+  color: string,
+): void {
+  const a = (headingDeg * Math.PI) / 180;
+  // field y points up, screen y points down
+  const ux = Math.cos(a);
+  const uy = -Math.sin(a);
+  const tipX = x + ux * HEADING_ARROW_PX;
+  const tipY = y + uy * HEADING_ARROW_PX;
+  const baseX = x + ux * (HEADING_ARROW_PX - 9);
+  const baseY = y + uy * (HEADING_ARROW_PX - 9);
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x + ux * 9, y + uy * 9);
+  ctx.lineTo(baseX, baseY);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(tipX, tipY);
+  ctx.lineTo(baseX - uy * 6, baseY + ux * 6);
+  ctx.lineTo(baseX + uy * 6, baseY - ux * 6);
+  ctx.closePath();
+  ctx.fill();
+}
+
 function drawPlayers(ctx: CanvasRenderingContext2D, cam: Camera, game: GameView): void {
   const colors = [C_P1, C_P2];
   for (const p of game.players) {
@@ -392,6 +425,7 @@ function drawPlayers(ctx: CanvasRenderingContext2D, cam: Camera, game: GameView)
       ctx.globalAlpha = stale ? 0.4 : 1;
       // invulnerability blink
       if (p.invuln > 0 && Math.floor(p.invuln * 6) % 2 === 0) ctx.globalAlpha *= 0.45;
+      if (p.heading !== null) drawHeadingArrow(ctx, x, y, p.heading, color);
       ctx.fillStyle = color;
       ctx.beginPath();
       ctx.arc(x, y, 7, 0, Math.PI * 2);

@@ -117,7 +117,9 @@ export class App implements SetupHost {
     this.tracker.handleFrame(tagid, mask, kalman);
     if (tagid === TAG0_ID || tagid === TAG1_ID) {
       const t = this.tracker.tags.get(tagid);
-      if (t !== undefined && t.pos !== null) this.osc.pos(tagid, t.pos[0], t.pos[1]);
+      if (t !== undefined && t.pos !== null) {
+        this.osc.pos(tagid, t.pos[0], t.pos[1], t.heading.heading);
+      }
     }
   }
 
@@ -329,6 +331,7 @@ export class App implements SetupHost {
       id,
       pos: tag?.pos ?? null,
       trail: tag?.trail.map((q) => [q[0], q[1]] as Vec2) ?? [],
+      heading: tag?.heading.heading ?? null,
       speed: tag?.speedMs ?? 0,
       lastFixAgeMs: tag && tag.lastFixMs ? now - tag.lastFixMs : -1,
       lives: p.lives ?? -1,
