@@ -196,8 +196,8 @@ npm run build      # Produktions-Build
 
 ## 10. Receiver starten (Gegenstelle)
 
-Der passende Receiver läuft auf den Raspberry Pi 3 Headsets und ist im Root-`README.md`
-beschrieben:
+Der passende Receiver läuft auf den Raspberry Pi 3 Headsets; Installation, Autostart
+und Troubleshooting stehen in [`receiver/SETUP.md`](../receiver/SETUP.md). Kurz:
 
 ```bash
 pip install -r receiver/requirements.txt
