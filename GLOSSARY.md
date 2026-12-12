@@ -54,6 +54,10 @@ _Avoid_: Virtueller Spielmodus, Simulation, Sim-Mode
 
 ## Spielablauf
 
+**Session**:
+Die fortlaufende Folge von **Rounds** mit dem jeweils gewählten **Mode**, vom Start bis zum Stopp des **Sender**.
+_Avoid_: Game, Engine, GameEngine, Spiel
+
 **Round**:
 Ein vollständiger Durchlauf von WAIT über READY und PLAYING bis GAMEOVER.
 _Avoid_: Game, Match, Partie, Spiel
